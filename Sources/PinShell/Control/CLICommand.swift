@@ -25,6 +25,16 @@ enum CLICommand {
         var json = false
     }
 
+    struct HooksOptions {
+        enum Action: String {
+            case install
+            case status
+            case uninstall
+        }
+        var action: Action
+        var json = false
+    }
+
     case show(ShowOptions)
     case set(SetOptions)
     case reload(json: Bool)
@@ -33,6 +43,7 @@ enum CLICommand {
     case listen(json: Bool)
     case status(json: Bool)
     case templates(json: Bool)
+    case hooks(HooksOptions)
     case close(json: Bool)
     case quit(json: Bool)
     case help
@@ -66,6 +77,8 @@ enum CLICommand {
             return parseSimple(rest) { .status(json: $0) }
         case "templates":
             return parseSimple(rest) { .templates(json: $0) }
+        case "hooks":
+            return parseHooks(rest)
         case "close":
             return parseSimple(rest) { .close(json: $0) }
         case "quit":
@@ -132,6 +145,22 @@ enum CLICommand {
                 return .invalid("unexpected arguments: \(parsed.positionals.joined(separator: " "))")
             }
             return make(parsed.switches.contains("--json"))
+        }
+    }
+
+    private static func parseHooks(_ args: [String]) -> CLICommand {
+        parseCommand(args, valueFlags: [], switchFlags: jsonSwitch) { parsed in
+            guard let raw = parsed.positionals.first else {
+                return .invalid("hooks requires install, status or uninstall")
+            }
+            guard parsed.positionals.count == 1 else {
+                return .invalid("unexpected arguments: \(parsed.positionals.dropFirst().joined(separator: " "))")
+            }
+            guard let action = HooksOptions.Action(rawValue: raw) else {
+                return .invalid("unknown hooks action: \(raw)")
+            }
+            return .hooks(HooksOptions(action: action,
+                                       json: parsed.switches.contains("--json")))
         }
     }
 
@@ -283,6 +312,8 @@ enum CLICommand {
             return runListen(json: json)
         case .status(let json):
             return perform(ControlRequest(cmd: "status"), json: json) { printStatus($0) }
+        case .hooks(let options):
+            return runHooks(options)
         case .templates(let json):
             return perform(ControlRequest(cmd: "templates"), json: json) { printTemplates($0) }
         case .close(let json):
@@ -293,6 +324,155 @@ enum CLICommand {
             return perform(ControlRequest(cmd: "quit"), json: json) { _ in
                 print("PinShell quitting")
             }
+        }
+    }
+
+    private static func hookScriptURL() -> URL? {
+        let environment = ProcessInfo.processInfo.environment
+        if let raw = environment["PINSHELL_HOOK_SCRIPT"], !raw.isEmpty {
+            return URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
+        }
+        let manager = FileManager.default
+        if let resources = Bundle.main.resourceURL {
+            let candidate = resources.appendingPathComponent(
+                "hooks/\(ClaudeCodeHookInstaller.scriptFileName)")
+            if manager.fileExists(atPath: candidate.path) { return candidate }
+        }
+        let cwd = URL(fileURLWithPath: manager.currentDirectoryPath)
+            .appendingPathComponent("scripts")
+            .appendingPathComponent(ClaudeCodeHookInstaller.scriptFileName)
+        if manager.fileExists(atPath: cwd.path) { return cwd }
+        return nil
+    }
+
+    private static func hookPathsJSON(_ paths: ClaudeCodeHookPaths) -> JSONValue {
+        .object([
+            "configDirectory": .string(paths.configDirectory.path),
+            "settings": .string(paths.settingsURL.path),
+            "script": .string(paths.scriptURL.path)
+        ])
+    }
+
+    private static func hookResultJSON(_ result: ClaudeCodeHookResult) -> JSONValue {
+        var object: [String: JSONValue] = [
+            "ok": .bool(true),
+            "events": .array(result.registeredEvents.map { .string($0) }),
+            "settingsChanged": .bool(result.settingsChanged),
+            "scriptChanged": .bool(result.scriptChanged),
+            "paths": hookPathsJSON(result.paths)
+        ]
+        object["backup"] = result.backupPath.map { .string($0) } ?? .null
+        return .object(object)
+    }
+
+    private static func hookStatusJSON(_ status: ClaudeCodeHookStatus) -> JSONValue {
+        var object: [String: JSONValue] = [
+            "ok": .bool(true),
+            "installed": .bool(status.installed),
+            "needsUpdate": .bool(status.needsUpdate),
+            "settingsExists": .bool(status.settingsExists),
+            "settingsValid": .bool(status.settingsValid),
+            "scriptInstalled": .bool(status.scriptInstalled),
+            "registeredEvents": .array(status.registeredEvents.map { .string($0) }),
+            "missingEvents": .array(status.missingEvents.map { .string($0) }),
+            "pathMismatch": .bool(status.pathMismatch),
+            "paths": hookPathsJSON(status.paths)
+        ]
+        object["scriptMatchesSource"] = status.scriptMatchesSource.map { .bool($0) } ?? .null
+        return .object(object)
+    }
+
+    private static func runHooks(_ options: HooksOptions) -> Int32 {
+        let context = MCPClientContext.current
+        let source = hookScriptURL()
+        do {
+            switch options.action {
+            case .install:
+                guard let source else {
+                    let message = "hook script not found; run make app or set PINSHELL_HOOK_SCRIPT"
+                    if options.json {
+                        printJSON(.object(["error": .object([
+                            "code": .string("hook_script_missing"),
+                            "message": .string(message)
+                        ])]))
+                    } else {
+                        printError(message)
+                    }
+                    return 3
+                }
+                let result = try ClaudeCodeHookInstaller.install(from: source, in: context)
+                if options.json {
+                    printJSON(hookResultJSON(result))
+                } else if result.settingsChanged || result.scriptChanged {
+                    print("Claude Code hooks installed")
+                    print("  settings: \(result.paths.settingsURL.path)")
+                    print("  script:   \(result.paths.scriptURL.path)")
+                    print("  events:   \(ClaudeCodeHookInstaller.events.joined(separator: ", "))")
+                    if let backup = result.backupPath {
+                        print("  backup:   \(backup)")
+                    }
+                } else {
+                    print("Claude Code hooks already installed")
+                }
+                return 0
+
+            case .uninstall:
+                let result = try ClaudeCodeHookInstaller.uninstall(in: context)
+                if options.json {
+                    printJSON(hookResultJSON(result))
+                } else if result.settingsChanged || result.scriptChanged {
+                    print("Claude Code hooks removed")
+                    print("  settings: \(result.paths.settingsURL.path)")
+                    print("  script:   \(result.paths.scriptURL.path)")
+                    if let backup = result.backupPath {
+                        print("  backup:   \(backup)")
+                    }
+                } else {
+                    print("No PinShell hooks found")
+                }
+                return 0
+
+            case .status:
+                let status = ClaudeCodeHookInstaller.status(sourceScript: source, in: context)
+                if options.json {
+                    printJSON(hookStatusJSON(status))
+                } else {
+                    print(status.installed
+                          ? "Claude Code hooks: installed"
+                          : "Claude Code hooks: not installed")
+                    print("  settings: \(status.paths.settingsURL.path)"
+                          + (status.settingsValid ? "" : " (invalid or unreadable)"))
+                    print("  script:   \(status.paths.scriptURL.path)"
+                          + (status.scriptInstalled ? "" : " (missing)"))
+                    let total = ClaudeCodeHookInstaller.events.count
+                    print("  events:   \(status.registeredEvents.count)/\(total)"
+                          + (status.missingEvents.isEmpty
+                             ? ""
+                             : " (missing: \(status.missingEvents.joined(separator: ", ")))"))
+                    if status.pathMismatch {
+                        print("  warning:  hook points at a different script path")
+                    }
+                    if status.scriptMatchesSource == false {
+                        print("  warning:  installed script is outdated")
+                    }
+                    if status.needsUpdate && status.installed {
+                        print("  run:      PinShell hooks install")
+                    }
+                }
+                return status.settingsValid ? 0 : 3
+            }
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription
+                ?? String(describing: error)
+            if options.json {
+                printJSON(.object(["error": .object([
+                    "code": .string("hooks_failed"),
+                    "message": .string(message)
+                ])]))
+            } else {
+                printError(message)
+            }
+            return 3
         }
     }
 

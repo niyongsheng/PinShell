@@ -63,6 +63,9 @@ app: check-user build ## 组装 PinShell.app（二进制/Info.plist/资源，ad-
 	cp -R Resources/templates "$(APP)/Contents/Resources/templates"
 	# Agent Skill：控制台「CLI」页从 bundle 读取并允许导出 SKILL.md
 	cp -R Resources/skills "$(APP)/Contents/Resources/skills"
+	# Claude Code hooks：PinShell hooks install 从这里复制到 ~/.claude/hooks
+	mkdir -p "$(APP)/Contents/Resources/hooks"
+	cp scripts/pinshell-claude-bot-hook.js "$(APP)/Contents/Resources/hooks/pinshell-claude-bot-hook.js"
 	# 首装内置模板：与官网模板源保持同一份文件
 	cp website/templates/work-calendar/work-calendar.html "$(APP)/Contents/Resources/templates/work-calendar.html"
 	cp Resources/legacy-templates.json "$(APP)/Contents/Resources/legacy-templates.json"
