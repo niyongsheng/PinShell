@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "link-carousel",
+  "version": "1.0.0",
+  "releaseDate": "2026-11-30",
+  "minAppVersion": "1.4.0",
+  "category": "social",
+  "tags": [
+    "links",
+    "carousel",
+    "profile",
+    "homepage",
+    "identity"
+  ],
+  "author": {
+    "name": "Nico",
+    "url": "https://github.com/niyongsheng"
+  },
+  "listing": {
+    "zh-Hans": {
+      "tagline": "把主页、项目和常用链接轮播起来。",
+      "highlights": [
+        "头像 + 标题 + 域名的横卡轮播",
+        "5 秒自动轮播，点击或键盘切换",
+        "carousel:* 事件随时替换条目",
+        "浅色与深色外观自适应"
+      ]
+    },
+    "en": {
+      "tagline": "Rotate your homepage, projects, and links.",
+      "highlights": [
+        "Avatar, title, and domain in one horizontal card",
+        "5-second rotation; click or use arrow keys",
+        "Swap entries live with carousel:* events",
+        "Light and dark appearance support"
+      ]
+    }
+  },
+  "changelog": {
+    "1.0.0": {
+      "date": "2026-11-30",
+      "notes": {
+        "zh-Hans": "首个版本：头像 + 标题 + 域名的链接卡片轮播，支持自动轮播、悬停暂停、键盘切换与 carousel:* 事件更新条目。",
+        "en": "First release: a link-card carousel with avatar, title, and domain; auto-rotation, hover pause, keyboard switching, and carousel:* item updates."
+      }
+    }
+  }
+}
