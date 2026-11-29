@@ -11,17 +11,17 @@
   "languages": {
     "zh-Hans": {
       "meta": {
-        "name": "桌面宠物",
-        "description": "能接 AI 指令、同步工作状态的桌面小猫。"
+        "name": "小黑",
+        "description": "能接 AI 指令、同步工作状态的小黑狗。"
       }
     },
     "en": {
       "meta": {
-        "name": "Desktop Pet",
-        "description": "Desktop cat that takes AI cues and syncs work status."
+        "name": "Xiaohei",
+        "description": "A little black dog that takes AI cues and syncs work status."
       },
       "ui": {
-        "petAria": "Desktop pet",
+        "petAria": "Xiaohei",
         "aiOnline": "AI online",
         "soundOn": "Turn sound on",
         "soundOff": "Turn sound off",
@@ -40,25 +40,35 @@
         "milestone60": "I can't do without you.",
         "wakeLines": ["Mmm… what time is it", "I wasn't sleeping, just thinking", "Five more minutes…", "You're back ✨", "Time for a stretch~"],
         "dizzyLines": ["Seeing stars…", "Stop shaking me", "I'm dizzy"],
-        "pokeLines": ["Haha, that tickles!", "No poking my belly", "Mew—", "Too much!"],
-        "purrLines": ["Purrr…", "Right there", "So comfy I'm snoring"],
-        "headLines": ["Purr purr~", "Pet me again", "So nice…", "You worked hard today", "Meow~", "I like you ♥"],
-        "headLinesHigh": ["Purr purr~", "Pet me again", "So nice…", "You worked hard today", "Meow~", "You're my favorite ♥"],
-        "daydreams": ["Dried fish…", "Today's code will go smoothly", "I want some sun", "That bird downstairs is back", "Naps are serious business"],
-        "careLines": ["Get up and stretch", "Eyes tired? Look into the distance", "Drink some water 🥤", "Been sitting too long — move a bit"]
+        "pokeLines": ["Haha, that tickles!", "No poking my belly", "Woof!", "Too much!"],
+        "purrLines": ["Snuffle…", "Right behind the ear", "So comfy I'm snoozing"],
+        "headLines": ["Wag wag~", "Pet me again", "So nice…", "You worked hard today", "Woof~", "I like you ♥"],
+        "headLinesHigh": ["Wag wag~", "Pet me again", "So nice…", "You worked hard today", "Woof~", "You're my favorite ♥"],
+        "daydreams": ["A big bone…", "Today's code will go smoothly", "I want some sun", "The cat downstairs is back", "Naps are serious business"],
+        "careLines": ["Get up and stretch", "Eyes tired? Look into the distance", "Drink some water 🥤", "Been sitting too long — move a bit"],
+        "waitingConfirm": "Needs your confirmation",
+        "toolBash": "Running a command",
+        "toolRead": "Reading a file",
+        "toolEdit": "Editing a file",
+        "toolWrite": "Writing a file",
+        "toolSearch": "Searching code",
+        "toolWeb": "Looking something up",
+        "toolTask": "Starting a subagent",
+        "toolTodo": "Updating the todo list",
+        "toolOther": "Using a tool"
       }
     }
   }
 }
 </script>
-<title>桌面宠物</title>
-<meta name="description" content="能接 AI 指令、同步工作状态的桌面小猫。">
+<title>小黑</title>
+<meta name="description" content="能接 AI 指令、同步工作状态的小黑狗。">
 <meta name="pinshell:size" content="200x200">
 <meta name="pinshell:radius" content="0">
 <meta name="pinshell:order" content="5">
 <link rel="stylesheet" href="design-tokens.css">
 <!--
-  AGENT PROTOCOL · 桌面宠物 v3
+  AGENT PROTOCOL · 小黑 v4
 
   Agent → page (pinshell_emit / CLI emit):
     pet:hello      { name? }                          上线：挥手 + 显示 AI 徽标
@@ -74,6 +84,11 @@
                                                       App 派发；online = 有 agent 正在
                                                       poll/await 等事件，connected = 有
                                                       listen 订阅的 agent 会话
+
+    Claude Code hooks 兼容：bot:hello / bot:say / bot:mood / bot:task /
+    bot:prompt / bot:waiting / bot:animate / bot:celebrate / bot:alert /
+    bot:reset 会映射到对应的 pet:* 行为；bot:task 的 tool 按 Bash/Edit/...
+    映射成本地化文案，bot:prompt 会清空上一轮任务并进入 thinking。
 
   Page → agent (pinshell_poll_events):
     pet:ready      { version, mood, muted, affection, moods[], features[] }
@@ -825,89 +840,113 @@
       <div class="alert-badge">!</div>
       <div class="thought" id="thought"></div>
       <div class="sparkles" id="sparkles"></div>
-      <svg viewBox="0 0 160 150" aria-label="桌面宠物" data-i18n-aria-label="petAria">
+      <svg viewBox="0 0 160 150" aria-label="小黑" data-i18n-aria-label="petAria">
         <!-- 尾巴 -->
         <g class="tail">
-          <path d="M114 112 C140 114 146 94 136 82 C130 75 120 78 121 88"
-                fill="none" stroke="#e89b4b" stroke-width="10" stroke-linecap="round"/>
-          <path d="M114 112 C140 114 146 94 136 82 C130 75 120 78 121 88"
-                fill="none" stroke="#f6b36a" stroke-width="7" stroke-linecap="round"/>
+          <path d="M116 108 C130 113 141 100 135 86" fill="none"
+                stroke="#1d1d22" stroke-width="14" stroke-linecap="round"/>
+          <path d="M116 108 C130 113 141 100 135 86" fill="none"
+                stroke="#36363e" stroke-width="9" stroke-linecap="round"/>
+          <circle cx="135" cy="85" r="6.2" fill="#f0e6d2"/>
         </g>
 
         <!-- 身体 -->
-        <ellipse cx="80" cy="113" rx="39" ry="29" fill="#f2a65a"/>
-        <ellipse cx="80" cy="120" rx="25" ry="19" fill="#ffe8cc"/>
-        <ellipse cx="52" cy="134" rx="12" ry="7" fill="#f7c184"/>
-        <ellipse cx="108" cy="134" rx="12" ry="7" fill="#f7c184"/>
+        <ellipse cx="80" cy="113" rx="39" ry="29" fill="#2b2b32"
+                 stroke="#50505a" stroke-width="1.2"/>
+        <ellipse cx="80" cy="120" rx="24" ry="18" fill="#f0e6d2"/>
+        <ellipse cx="52" cy="134" rx="12" ry="7" fill="#e7dcc6"/>
+        <ellipse cx="108" cy="134" rx="12" ry="7" fill="#e7dcc6"/>
 
-        <!-- 耳朵 -->
+        <!-- 垂耳 -->
         <g class="ear-left">
-          <path d="M48 54 L56 25 L76 44 Z" fill="#f2a65a" stroke="#e18f3f" stroke-width="1.5" stroke-linejoin="round"/>
-          <path d="M55 49 L59 33 L69 45 Z" fill="#ffb3c2"/>
+          <path d="M52 48 C40 52 34 71 40 87 C43 96 53 97 59 87 C64 78 63 60 60 50 Z"
+                fill="#232329" stroke="#50505a" stroke-width="1.4"/>
+          <path d="M50 56 C43 63 41 76 45 84 C47 88 51 88 54 83 C57 77 56 62 54 55 Z"
+                fill="#66524a" opacity="0.9"/>
         </g>
         <g class="ear-right">
-          <path d="M112 54 L104 25 L84 44 Z" fill="#f2a65a" stroke="#e18f3f" stroke-width="1.5" stroke-linejoin="round"/>
-          <path d="M105 49 L101 33 L91 45 Z" fill="#ffb3c2"/>
+          <path d="M108 48 C120 52 126 71 120 87 C117 96 107 97 101 87 C96 78 97 60 100 50 Z"
+                fill="#232329" stroke="#50505a" stroke-width="1.4"/>
+          <path d="M110 56 C117 63 119 76 115 84 C113 88 109 88 106 83 C103 77 104 62 106 55 Z"
+                fill="#66524a" opacity="0.9"/>
         </g>
 
         <!-- 头 -->
-        <circle cx="80" cy="72" r="35" fill="#f6b36a"/>
-        <path d="M60 92 Q80 104 100 92 Q94 108 80 108 Q66 108 60 92 Z" fill="#ffe8cc"/>
+        <circle cx="80" cy="72" r="35" fill="#2f2f36"
+                stroke="#50505a" stroke-width="1.2"/>
+        <path d="M70 40 Q76 33 80 38 Q84 33 90 40 Q86 43 80 42 Q74 43 70 40 Z"
+              fill="#2f2f36" stroke="#50505a" stroke-width="1"/>
+        <ellipse cx="80" cy="90" rx="20" ry="13.5" fill="#f0e6d2"/>
+
+        <!-- 狗狗眉毛 -->
+        <circle cx="60.5" cy="57" r="2.1" fill="#d8b98a" opacity="0.9"/>
+        <circle cx="99.5" cy="57" r="2.1" fill="#d8b98a" opacity="0.9"/>
 
         <!-- 眼睛：普通 / 开心 / 睁大 -->
         <g class="eyes-normal">
+          <ellipse cx="66" cy="72" rx="7" ry="8.2" fill="#f6ecda"/>
+          <ellipse cx="94" cy="72" rx="7" ry="8.2" fill="#f6ecda"/>
           <g class="pupils">
-            <ellipse cx="66" cy="72" rx="4.4" ry="5.8" fill="#3a2a20"/>
-            <ellipse cx="94" cy="72" rx="4.4" ry="5.8" fill="#3a2a20"/>
-            <circle cx="67.6" cy="70" r="1.5" fill="#ffffff"/>
-            <circle cx="95.6" cy="70" r="1.5" fill="#ffffff"/>
+            <ellipse cx="66" cy="73" rx="3.4" ry="4.6" fill="#1b1b1f"/>
+            <ellipse cx="94" cy="73" rx="3.4" ry="4.6" fill="#1b1b1f"/>
+            <circle cx="67.5" cy="70.8" r="1.4" fill="#ffffff"/>
+            <circle cx="95.5" cy="70.8" r="1.4" fill="#ffffff"/>
           </g>
         </g>
         <g class="eyes-happy">
           <path d="M60.5 74 Q66 67.5 71.5 74" fill="none"
-                stroke="#3a2a20" stroke-width="2.6" stroke-linecap="round"/>
+                stroke="#f6ecda" stroke-width="2.8" stroke-linecap="round"/>
           <path d="M88.5 74 Q94 67.5 99.5 74" fill="none"
-                stroke="#3a2a20" stroke-width="2.6" stroke-linecap="round"/>
+                stroke="#f6ecda" stroke-width="2.8" stroke-linecap="round"/>
         </g>
         <g class="eyes-wide">
-          <ellipse cx="66" cy="72" rx="5.6" ry="6.8" fill="#3a2a20"/>
-          <ellipse cx="94" cy="72" rx="5.6" ry="6.8" fill="#3a2a20"/>
-          <circle cx="67.9" cy="69.6" r="1.9" fill="#ffffff"/>
-          <circle cx="95.9" cy="69.6" r="1.9" fill="#ffffff"/>
+          <ellipse cx="66" cy="72" rx="8" ry="9" fill="#f6ecda"/>
+          <ellipse cx="94" cy="72" rx="8" ry="9" fill="#f6ecda"/>
+          <ellipse cx="66" cy="72.5" rx="4.4" ry="5.6" fill="#1b1b1f"/>
+          <ellipse cx="94" cy="72.5" rx="4.4" ry="5.6" fill="#1b1b1f"/>
+          <circle cx="67.8" cy="70.4" r="1.7" fill="#ffffff"/>
+          <circle cx="95.8" cy="70.4" r="1.7" fill="#ffffff"/>
         </g>
 
         <!-- 担心时的眉毛 -->
-        <g class="brows" stroke="#a05a3c" stroke-width="1.6" stroke-linecap="round">
+        <g class="brows" stroke="#d8b98a" stroke-width="1.6" stroke-linecap="round">
           <path d="M58 63 L71 67"/>
           <path d="M102 63 L89 67"/>
         </g>
 
         <!-- 鼻子与嘴 -->
-        <path d="M77 84 L83 84 L80 87 Z" fill="#e2758a"/>
+        <path d="M74 82 Q80 78 86 82 Q86 87 80 88 Q74 87 74 82 Z" fill="#1b1b1f"/>
+        <ellipse cx="77.8" cy="81.5" rx="1.6" ry="0.9" fill="#6b6b75" opacity="0.7"/>
         <g class="mouth mouth-smile">
-          <path d="M80 87 Q80 92 74 92 M80 87 Q80 92 86 92"
-                fill="none" stroke="#a05a3c" stroke-width="1.4" stroke-linecap="round"/>
+          <path d="M80 88 Q80 92 74 92 M80 88 Q80 92 86 92"
+                fill="none" stroke="#6a5443" stroke-width="1.4" stroke-linecap="round"/>
         </g>
         <g class="mouth mouth-open">
-          <ellipse cx="80" cy="92.5" rx="5.2" ry="4.2" fill="#8a4a34"/>
+          <ellipse cx="80" cy="92.5" rx="5.2" ry="4.2" fill="#5a3a33"/>
           <ellipse cx="80" cy="94" rx="2.6" ry="1.6" fill="#ff9aa8"/>
         </g>
         <g class="mouth mouth-flat">
           <path d="M75 92 L85 92" fill="none"
-                stroke="#a05a3c" stroke-width="1.4" stroke-linecap="round"/>
+                stroke="#6a5443" stroke-width="1.4" stroke-linecap="round"/>
         </g>
         <g class="mouth mouth-worried">
           <path d="M74 94 Q80 89.5 86 94" fill="none"
-                stroke="#a05a3c" stroke-width="1.4" stroke-linecap="round"/>
+                stroke="#6a5443" stroke-width="1.4" stroke-linecap="round"/>
         </g>
 
-        <!-- 腮红与胡须 -->
-        <ellipse cx="55" cy="83" rx="6.5" ry="3.6" fill="#ffb3c2" opacity="0.75"/>
-        <ellipse cx="105" cy="83" rx="6.5" ry="3.6" fill="#ffb3c2" opacity="0.75"/>
-        <g stroke="#c77a45" stroke-width="1.2" stroke-linecap="round" opacity="0.75">
-          <path d="M44 78 L56 80"/><path d="M44 84 L56 84"/>
-          <path d="M116 78 L104 80"/><path d="M116 84 L104 84"/>
+        <!-- 胡须点与腮红 -->
+        <g fill="#c9b89a" opacity="0.9">
+          <circle cx="69" cy="92" r="1.1"/><circle cx="73" cy="95" r="1.1"/>
+          <circle cx="87" cy="95" r="1.1"/><circle cx="91" cy="92" r="1.1"/>
         </g>
+        <ellipse cx="54" cy="84" rx="6" ry="3.2" fill="#d07a68" opacity="0.4"/>
+        <ellipse cx="106" cy="84" rx="6" ry="3.2" fill="#d07a68" opacity="0.4"/>
+
+        <!-- 红项圈与狗牌 -->
+        <path d="M53 103 Q80 113 107 103 L105 111 Q80 121 55 111 Z"
+              fill="#d84f4a" stroke="#b53c38" stroke-width="1"/>
+        <circle cx="80" cy="113" r="3.4" fill="#ffd479"
+                stroke="#c79a2f" stroke-width="0.8"/>
 
         <!-- 担心的汗滴 -->
         <path class="sweat"
@@ -949,7 +988,7 @@
   const aiBadge = $('aiBadge');
   const soundBtn = $('soundBtn');
 
-  const VERSION = 3;
+  const VERSION = 4;
   const MOODS = ['idle', 'happy', 'thinking', 'working', 'excited',
                  'sleepy', 'worried', 'alert'];
   const MUTED_KEY = 'pinshell.pet.muted.v1';
@@ -994,16 +1033,16 @@
   const WAKE_LINES = PS.list('wakeLines',
     ['唔…几点了', '我没睡，我在想事情', '再睡五分钟…', '你回来啦 ✨', '伸个懒腰～']);
   const DIZZY_LINES = PS.list('dizzyLines', ['眼冒金星…', '别晃啦', '晕了晕了']);
-  const POKE_LINES = PS.list('pokeLines', ['哈哈哈 痒！', '别戳肚子啦', '喵呜——', '过分了哦']);
-  const PURR_LINES = PS.list('purrLines', ['呼噜噜…', '就是这个位置', '舒服到打呼']);
+  const POKE_LINES = PS.list('pokeLines', ['哈哈哈 痒！', '别戳肚子啦', '嗷呜——', '过分了哦']);
+  const PURR_LINES = PS.list('purrLines', ['呼哧呼哧…', '就是这个位置', '舒服到打呼']);
 
   function headLines() {
     if (affection >= 30) {
       return PS.list('headLinesHigh',
-        ['呼噜呼噜～', '再摸一下嘛', '好舒服…', '你今天也很努力', '喵～', '最喜欢你啦 ♥']);
+        ['汪汪～', '再摸一下嘛', '好舒服…', '你今天也很努力', '汪～', '最喜欢你啦 ♥']);
     }
     return PS.list('headLines',
-      ['呼噜呼噜～', '再摸一下嘛', '好舒服…', '你今天也很努力', '喵～', '喜欢你 ♥']);
+      ['汪汪～', '再摸一下嘛', '好舒服…', '你今天也很努力', '汪～', '喜欢你 ♥']);
   }
 
   // ── 本地持久化 ────────────────────────────────────────────────
@@ -1067,18 +1106,20 @@
     } catch (error) {}
   }
 
-  function meow(scale = 1) {
-    tone({ frequency: 560 * scale, endFrequency: 860 * scale, type: 'triangle',
-           duration: 0.3, gain: 0.075 });
-    tone({ frequency: 1180 * scale, endFrequency: 940 * scale, type: 'sine',
-           duration: 0.22, gain: 0.02, delay: 0.03 });
+  function woof(scale = 1) {
+    tone({ frequency: 190 * scale, endFrequency: 112 * scale, type: 'triangle',
+           duration: 0.16, gain: 0.06 });
+    tone({ frequency: 132 * scale, endFrequency: 88 * scale, type: 'sine',
+           duration: 0.13, gain: 0.03, delay: 0.035 });
   }
   function chime() {
     tone({ frequency: 880, duration: 0.45, gain: 0.05 });
     tone({ frequency: 1318.51, duration: 0.55, gain: 0.045, delay: 0.12 });
   }
-  function purr() {
-    tone({ frequency: 190, endFrequency: 150, type: 'sine', duration: 0.9, gain: 0.022 });
+  function snuffle() {
+    tone({ frequency: 230, endFrequency: 180, type: 'sine', duration: 0.2, gain: 0.018 });
+    tone({ frequency: 205, endFrequency: 160, type: 'sine', duration: 0.24,
+           gain: 0.015, delay: 0.24 });
   }
   function pop() {
     tone({ frequency: 420, endFrequency: 560, type: 'sine', duration: 0.12, gain: 0.04 });
@@ -1225,7 +1266,7 @@
       return;
     }
     setMood('sleepy');
-    purr();
+    snuffle();
     emit('pet:sleep', { at: Date.now() });
   }
 
@@ -1238,7 +1279,7 @@
     emit('pet:wake', { at: Date.now() });
     if (!quiet) {
       localSay(WAKE_LINES, { duration: 2300 });
-      meow(0.82);
+      woof(0.82);
       spawnHearts(2);
       pulse('anim-stretch', 1500);
     }
@@ -1274,14 +1315,14 @@
       pulse('anim-dizzy', 1400);
       spawnSparkles(5, '#ffd479');
       localSay(DIZZY_LINES, { duration: 2000 });
-      meow(1.15);
+      woof(1.15);
     } else if (area === 'head') {
       addAffection(1);
       setMood(taps >= 3 ? 'excited' : 'happy', taps >= 3 ? 3200 : 4200);
       spawnHearts(2 + Math.floor(Math.random() * 3));
       spawnSparkles(2, '#ffb3c2');
       localSay(headLines(), { duration: 2200 });
-      meow(0.9 + (taps % 5) * 0.05);
+      woof(0.9 + (taps % 5) * 0.05);
     } else {
       setMood('happy', 3000);
       spawnHearts(1);
@@ -1321,7 +1362,7 @@
     setMood('happy', 4800);
     spawnHearts(3);
     spawnSparkles(3, '#ffb3c2');
-    purr();
+    snuffle();
     pulse('anim-purr', 1100);
     if (Math.random() < 0.45) {
       localSay(PURR_LINES, { duration: 2000 });
@@ -1545,7 +1586,7 @@
 
   // ── 闲置小动作 ───────────────────────────────────────────────
   const DAYDREAMS = PS.list('daydreams',
-    ['小鱼干…', '今天的代码会很顺吧', '想晒太阳', '楼下那只鸟又来了', '午睡是正经事']);
+    ['大骨头…', '今天的代码会很顺吧', '想晒太阳', '楼下那只猫又来了', '午睡是正经事']);
   const CARE_LINES = PS.list('careLines',
     ['起来伸个懒腰吧', '眼睛累了吧，看看远处', '喝口水 🥤', '坐太久啦，动一动']);
 
@@ -1704,6 +1745,77 @@
     updatePresenceUI();
     scheduleSleep();
   });
+
+  // ── Claude Code hooks 兼容（bot:*）────────────────────────────
+  const TOOL_LABELS = {
+    Bash: ['toolBash', '运行指令中'],
+    Read: ['toolRead', '读取文件中'],
+    Edit: ['toolEdit', '文件编辑中'],
+    MultiEdit: ['toolEdit', '文件编辑中'],
+    Write: ['toolWrite', '写入文件中'],
+    NotebookEdit: ['toolEdit', '文件编辑中'],
+    Glob: ['toolSearch', '搜索代码中'],
+    Grep: ['toolSearch', '搜索代码中'],
+    WebFetch: ['toolWeb', '查询资料中'],
+    WebSearch: ['toolWeb', '查询资料中'],
+    Task: ['toolTask', '子任务进行中'],
+    Agent: ['toolTask', '子任务进行中'],
+    TodoWrite: ['toolTodo', '更新待办中'],
+  };
+
+  function toolLabel(tool) {
+    const entry = TOOL_LABELS[String(tool || '')];
+    if (entry) return PS.t(entry[0], entry[1]);
+    return PS.t('toolOther', '调用工具中');
+  }
+
+  function handleBotTask(data) {
+    const payload = typeof data === 'string' ? { label: data } : (data || {});
+    const explicit = String(payload.label || payload.text || '').trim();
+    let label = explicit;
+    if (!label && payload.tool) label = toolLabel(payload.tool);
+    if (!label && payload.status === 'waiting') {
+      label = PS.t('waitingConfirm', '需要你确认');
+    }
+    if (!label) {
+      clearTask();
+      return;
+    }
+    setTask({ label, status: payload.status, progress: payload.progress });
+  }
+
+  function handleBotMood(data) {
+    const payload = typeof data === 'string' ? { mood: data } : (data || {});
+    let next = String(payload.mood || '');
+    if (next === 'waiting') next = 'worried';
+    if (next === 'sleeping') next = 'sleepy';
+    if (!MOODS.includes(next)) return;
+    handleMood({ mood: next, holdMs: payload.holdMs });
+  }
+
+  function handleBotWaiting(data) {
+    const payload = typeof data === 'string' ? { text: data } : (data || {});
+    const label = String(payload.text || payload.label || '').trim()
+      || PS.t('waitingConfirm', '需要你确认');
+    setTask({ label, status: 'waiting' });
+    setMood('worried', 4200);
+  }
+
+  listen('bot:hello', handleHello);
+  listen('bot:say', handleSay);
+  listen('bot:mood', handleBotMood);
+  listen('bot:task', handleBotTask);
+  listen('bot:prompt', () => {
+    clearTask();
+    handleBotMood({ mood: 'thinking', holdMs: 60000 });
+  });
+  listen('bot:waiting', handleBotWaiting);
+  listen('bot:animate', data => {
+    animate(typeof data === 'string' ? data : (data && (data.name || data.animate)));
+  });
+  listen('bot:celebrate', celebrate);
+  listen('bot:alert', petAlert);
+  listen('bot:reset', resetAll);
 
   window.PinShellPet = {
     version: VERSION,
