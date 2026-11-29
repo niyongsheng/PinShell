@@ -1,0 +1,1644 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<script type="application/json" id="pinshell:i18n">
+{
+  "default": "zh-Hans",
+  "fallback": "en",
+  "languages": {
+    "zh-Hans": {
+      "meta": {
+        "name": "Claude 机器人",
+        "description": "会打字、思考、庆祝的 Claude 像素小机器人，接受 Agent 指令。"
+      }
+    },
+    "en": {
+      "meta": {
+        "name": "Claude Robot",
+        "description": "A pixel Claude companion that types, thinks, and celebrates with your agent."
+      },
+      "ui": {
+        "robotAria": "Claude robot",
+        "tapTitle": "Tap for today's numbers",
+        "onlineTitle": "AI online",
+        "offlineTitle": "AI offline",
+        "waitingTitle": "Needs your confirmation",
+        "greetMorning": "Good morning ☀️",
+        "greetAfternoon": "Good afternoon — drink some water",
+        "greetEvening": "Good evening 🌙",
+        "greetNight": "Still up?",
+        "greetBack": "Good to see you again",
+        "helloLine": "Here, {name}",
+        "wakeLines": ["I'm awake", "Just thinking", "Let's go"],
+        "taskDone": "Done",
+        "taskFailed": "Something broke",
+        "taskWaiting": "Needs your confirmation",
+        "quipTokens": "{tokens} tokens today",
+        "quipCost": "{cost} today",
+        "quipSeven": "{tokens} this week",
+        "quipModel": "Top model: {model}",
+        "quipCare": "Stand up and stretch",
+        "quipNoStats": ["Push me some Claude Code usage", "Clicking won't compile code", "Standing by"],
+        "statsAria": "Today {tokens} tokens, {cost}",
+        "statsAriaTokens": "Today {tokens} tokens",
+        "sevenDayLabel": "7 days",
+        "sleepTitle": "Sleeping",
+        "toolBash": "Running a command",
+        "toolRead": "Reading a file",
+        "toolEdit": "Editing a file",
+        "toolWrite": "Writing a file",
+        "toolSearch": "Searching code",
+        "toolWeb": "Looking something up",
+        "toolTask": "Starting a subagent",
+        "toolTodo": "Updating the todo list",
+        "toolOther": "Using a tool"
+      }
+    }
+  }
+}
+</script>
+<title>Claude 机器人</title>
+<meta name="description" content="会打字、思考、庆祝的 Claude 像素小机器人，接受 Agent 指令。">
+<meta name="pinshell:size" content="200x200">
+<meta name="pinshell:radius" content="0">
+<meta name="pinshell:order" content="13">
+<link rel="stylesheet" href="design-tokens.css">
+<!--
+  AGENT PROTOCOL · Claude 机器人 v1.4
+
+  Agent → page (pinshell_emit / PinShell emit):
+    bot:hello      { name? }                          上线：挥手 + 问候
+    bot:say        { text, tone?, mood?, duration? }  说话；tone: calm|happy|excited|worried|thinking
+    bot:mood       { mood, holdMs? }                  idle|working|thinking|happy|excited|sleepy|worried|alert|waiting
+    bot:task       { label?, tool?, progress?, status? }
+                                                      running|done|failed|waiting；done/failed 自动收起；
+                                                      没有 label 时按 tool 显示本地化文案
+    bot:prompt     { holdMs? }                        新一轮用户输入：清空任务，进入 thinking
+    bot:waiting    { text? }                          等待用户确认（权限/空闲通知）
+    bot:animate    { name }                           jump|spin|shake|dance|wave|nod|dizzy|bounce|roll|sparkle|
+                                                      juggle|ultrathink|look|stretch|yawn|doze|attention|wizard|conduct|overheat
+    bot:celebrate  { text? }                          跳跃 + 星光，并清空任务
+    bot:alert      { text?, level? }                  抖动 + 红眼
+    bot:stats      { todayTokens?, todayCostUsd?, sevenDayTokens?, topModel?, announce? }
+                                                      底部显示今日用量；announce=true 时顺便说一句
+    bot:reset      {}                                 清空任务/情绪，回到 idle
+    agent:message  { text }                           兼容旧协议，等同 bot:say
+    agent:presence { online, connected, waiting, count }
+                                                      App 派发；online = 有 agent 正在
+                                                      poll/await，connected = 有 listen 订阅
+
+    兼容桌面宠物的 pet:* 协议：pet:hello / pet:say / pet:mood / pet:task /
+    pet:animate / pet:celebrate / pet:alert / pet:reset 会映射到同名 bot:* 事件。
+
+  Page → agent (pinshell_poll_events):
+    bot:ready      { version, mood, online, hasStats, moods[], features[] }
+    bot:tap        { area: body|stats, count, mood, hasStats }
+    bot:sleep      { at }
+    bot:wake       { at }
+
+  典型用法：开始任务 → bot:mood thinking；跑工具/编辑文件 → bot:task { status:"running" }；
+  等待用户 → bot:mood waiting；完成 → bot:celebrate；失败 → bot:alert。
+  thinking 时气泡只显示三个蓝色像素点；working 时打字，sleeping 时冒像素 Z。
+  juggle / ultrathink / wizard / conduct / overheat 是一次性表演动作，例如在 thinking
+  中途发 bot:animate ultrathink，表演结束后思考点气泡会自动回来。
+  空闲时（15–30 秒）会按用量轮播 look / stretch / yawn / doze，用量高时加入
+  conduct / juggle / ultrathink / wizard；点击机器人会按顺序切换动作；鼠标移动时
+  身体和眼睛会轻微朝光标倾斜。
+  Claude Code 可用 hooks 驱动：UserPromptSubmit → bot:prompt（prompt 含 ultrathink 时
+  追加 bot:animate ultrathink）；PreToolUse → bot:task running；Notification → bot:waiting；
+  Stop → bot:celebrate；SessionStart → bot:hello；SessionEnd → bot:reset。
+
+  Clawd 角色设计归属 Anthropic；这是社区模板，与 Anthropic 无官方隶属关系。
+
+  Rules: 机器人是单向的（agent → page），不会主动发起一轮对话。没有 Agent 时它也会
+  自己呼吸、眨眼、打瞌睡、做小动作；点击只会看本地缓存的统计，不会打断你的工作。文案保持
+  在 40 字以内，最多每 ~10 秒推一次。window.ClaudeBot 暴露
+  say/mood/animate/task/stats/reset/state 供 pinshell_eval 使用。
+-->
+<style>
+  :root {
+    --bubble-bg: #e9e8e3;
+    --bubble-ink: #1a1a1e;
+    --bubble-shadow: rgba(0, 0, 0, 0.34);
+    --bubble-track: rgba(26, 26, 30, 0.14);
+    --pixel-dot: #3d7cf5;
+    --stats-bg: rgba(24, 24, 27, 0.72);
+    --stats-ink: rgba(255, 255, 255, 0.82);
+    --stats-border: rgba(255, 255, 255, 0.10);
+    --muted-ink: rgba(255, 255, 255, 0.52);
+    --clawd: #de886d;
+    --clawd-deep: #c96f55;
+    --eye: #111114;
+    --alert: #ff453a;
+    --sparkle: #ffd93d;
+    --zzz-ink: #99a4ab;
+    --bit-red: #f2503f;
+    --bit-yellow: #ffd23d;
+    --bit-green: #45b969;
+    --focus: var(--ps-primary-focus);
+    --shadow: rgba(0, 0, 0, 0.30);
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bubble-bg: #e6e5e0;
+      --bubble-ink: #1d1d1f;
+      --bubble-shadow: rgba(0, 0, 0, 0.16);
+      --bubble-track: rgba(29, 29, 31, 0.14);
+      --stats-bg: rgba(250, 250, 252, 0.92);
+      --stats-ink: rgba(29, 29, 31, 0.72);
+      --stats-border: rgba(0, 0, 0, 0.08);
+      --muted-ink: rgba(29, 29, 31, 0.52);
+      --shadow: rgba(0, 0, 0, 0.16);
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  .stage {
+    --robot-w: min(112px, 62vw);
+    --robot-h: calc(var(--robot-w) * 1.0667);
+    --robot-bottom: 20px;
+    --bubble-gap: 12px;
+    --lean-x: 0px;
+    --glance-x: 0px;
+    position: absolute;
+    inset: 0;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    outline: none;
+  }
+  .stage:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -4px;
+    border-radius: 12px;
+  }
+
+  .stage[data-mood="alert"] .eye { fill: var(--alert); }
+  .stage[data-mood="sleeping"] { --clawd: #cf826c; }
+
+  .robot {
+    position: absolute;
+    left: 50%;
+    bottom: var(--robot-bottom);
+    width: var(--robot-w);
+    height: auto;
+    transform: translateX(-50%);
+    overflow: visible;
+  }
+
+  #bot-body {
+    transform-box: view-box;
+    transform-origin: 7.5px 13px;
+    translate: var(--lean-x) 0;
+    transition: translate 0.18s ease-out;
+    animation: breathe 3.6s ease-in-out infinite;
+  }
+
+  .torso,
+  .arm rect,
+  .legs rect {
+    fill: var(--clawd);
+  }
+
+  .eye {
+    fill: var(--eye);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: blink 5.2s ease-in-out infinite;
+  }
+
+  .eyes {
+    transform-box: view-box;
+    transform-origin: 7.5px 9px;
+    translate: var(--glance-x) 0;
+    transition: translate 0.18s ease-out;
+    animation: look 9s ease-in-out infinite;
+  }
+
+  .arm {
+    transform-box: view-box;
+  }
+  .arm-l { transform-origin: 2px 10px; }
+  .arm-r { transform-origin: 13px 10px; }
+
+  .shadow {
+    fill: var(--shadow);
+  }
+
+  .sparkles {
+    fill: var(--sparkle);
+    opacity: 0;
+    transform-box: view-box;
+    transform-origin: 7.5px 9px;
+  }
+
+  .zzz {
+    position: absolute;
+    right: 10px;
+    top: 24px;
+    width: 46px;
+    height: 64px;
+    fill: var(--zzz-ink);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+  }
+  .zzz .z {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .stage[data-mood="sleeping"] .zzz {
+    opacity: 1;
+  }
+  .stage[data-mood="sleeping"] .zzz .z1 { animation: zfloat 2.8s steps(6, end) infinite; }
+  .stage[data-mood="sleeping"] .zzz .z2 { animation: zfloat 2.8s steps(6, end) 0.5s infinite; }
+  .stage[data-mood="sleeping"] .zzz .z3 { animation: zfloat 2.8s steps(6, end) 1s infinite; }
+  .stage.doze .zzz { opacity: 0.8; }
+  .stage.doze .zzz .z2,
+  .stage.doze .zzz .z3 { opacity: 0; }
+  .stage.doze .zzz .z1 { animation: zfloat 2.8s steps(6, end) infinite; }
+
+  /* ── 表演道具：杂耍彩块 / ultrathink ──────────────────────── */
+  .bits {
+    position: absolute;
+    left: 50%;
+    top: 36px;
+    z-index: 1;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .stage.juggle .bits { opacity: 1; }
+  .bits i {
+    position: absolute;
+    left: -4.5px;
+    width: 9px;
+    height: 9px;
+    animation-duration: 1.05s;
+    animation-timing-function: steps(7, end);
+    animation-iteration-count: infinite;
+  }
+  .bits .bit-red {
+    background: var(--bit-red);
+    animation-name: juggle-a;
+  }
+  .bits .bit-yellow {
+    background: var(--bit-yellow);
+    animation-name: juggle-b;
+    animation-delay: 0.35s;
+  }
+  .bits .bit-green {
+    background: var(--bit-green);
+    animation-name: juggle-c;
+    animation-delay: 0.7s;
+  }
+
+  /* ── 表演道具：魔杖 / 星光 / 音符 / 烟 ───────────────────── */
+  .wand {
+    opacity: 0;
+    transform-box: view-box;
+    transform-origin: 14.45px 9px;
+    transition: opacity 0.15s ease;
+  }
+  .wand-stick { fill: #d6c6ff; }
+  .wand-star-h, .wand-star-v { fill: var(--sparkle); }
+  .magic {
+    opacity: 0;
+    fill: var(--sparkle);
+    transition: opacity 0.15s ease;
+  }
+  .magic .m {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .magic .m2 { fill: #7fd8ff; }
+  .magic .m3 { fill: #ff9ad5; }
+  .notes {
+    opacity: 0;
+    fill: var(--sparkle);
+    transition: opacity 0.15s ease;
+  }
+  .notes .note {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .notes .n2 { fill: #7fd8ff; }
+  .notes .n3 { fill: #ff9ad5; }
+  .smoke {
+    opacity: 0;
+    fill: var(--zzz-ink);
+    transition: opacity 0.2s ease;
+  }
+
+  .ultra {
+    position: absolute;
+    left: 50%;
+    top: 72px;
+    z-index: 2;
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5px;
+    font: 800 12.5px/1 ui-monospace, "SF Mono", Menlo, monospace;
+    letter-spacing: 0;
+    white-space: nowrap;
+    -webkit-font-smoothing: none;
+    font-variant-ligatures: none;
+    opacity: 0;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  .stage.ultrathink .ultra {
+    opacity: 1;
+    animation: ultra-float 1.4s steps(4, end) infinite alternate;
+  }
+  .ultra span {
+    display: inline-block;
+    position: relative;
+    opacity: 0;
+    translate: 0 4px;
+  }
+  .stage.ultrathink .ultra span {
+    animation: ultra-pop 0.26s steps(2, end) forwards;
+  }
+  .stage.ultrathink .ultra span:nth-child(1) { color: #ffd43b; top: 1px; animation-delay: 0s; }
+  .stage.ultrathink .ultra span:nth-child(2) { color: #4f9cff; top: -2px; animation-delay: 0.06s; }
+  .stage.ultrathink .ultra span:nth-child(3) { color: #57d97a; top: 2px; animation-delay: 0.12s; }
+  .stage.ultrathink .ultra span:nth-child(4) { color: #ff5f52; top: -1px; animation-delay: 0.18s; }
+  .stage.ultrathink .ultra span:nth-child(5) { color: #ff8bd1; top: 1px; animation-delay: 0.24s; }
+  .stage.ultrathink .ultra span:nth-child(6) { color: #ffb340; top: -2px; animation-delay: 0.3s; }
+  .stage.ultrathink .ultra span:nth-child(7) { color: #46d5d0; top: 1px; animation-delay: 0.36s; }
+  .stage.ultrathink .ultra span:nth-child(8) { color: #b07cff; top: -1px; animation-delay: 0.42s; }
+  .stage.ultrathink .ultra span:nth-child(9) { color: #9be25a; top: 2px; animation-delay: 0.48s; }
+  .stage.ultrathink .ultra span:nth-child(10) { color: #ff7eb6; top: -1px; animation-delay: 0.54s; }
+
+  /* ── 像素气泡 ─────────────────────────────────────────────── */
+  .bubble {
+    position: absolute;
+    /* 气泡尾巴距离机器人头顶固定 12px，文字变多时向上生长 */
+    bottom: calc(var(--robot-bottom) + var(--robot-h) * 0.625 + var(--bubble-gap) + 7px);
+    left: 50%;
+    z-index: 2;
+    width: max-content;
+    max-width: min(184px, 92vw);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(-50%) translateY(-4px) scale(0.96);
+    transform-origin: 50% 100%;
+    filter: drop-shadow(0 5px 12px var(--bubble-shadow));
+    transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .bubble.visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  .bubble-paper {
+    padding: 7px 11px 8px;
+    background: var(--bubble-bg);
+    color: var(--bubble-ink);
+    font-size: 11px;
+    line-height: 1.38;
+    text-align: center;
+    /* 阶梯像素圆角 */
+    clip-path: polygon(
+      6px 0, calc(100% - 6px) 0,
+      calc(100% - 6px) 3px, calc(100% - 3px) 3px,
+      calc(100% - 3px) 6px, 100% 6px,
+      100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px),
+      calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px),
+      calc(100% - 6px) 100%, 6px 100%,
+      6px calc(100% - 3px), 3px calc(100% - 3px),
+      3px calc(100% - 6px), 0 calc(100% - 6px),
+      0 6px, 3px 6px,
+      3px 3px, 6px 3px
+    );
+  }
+  /* 思考中的像素点气泡：更紧凑的纸片 */
+  .bubble.dots .bubble-paper {
+    padding: 10px 13px;
+    min-width: 58px;
+  }
+  /* 分离的小方块尾巴 */
+  .bubble::after {
+    content: "";
+    position: absolute;
+    right: 16px;
+    bottom: -7px;
+    width: 5px;
+    height: 5px;
+    background: var(--bubble-bg);
+  }
+  .bubble-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .bubble-text:empty { display: none; }
+  .bubble-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 8px;
+    padding: 1px 0;
+  }
+  .bubble-dots[hidden] { display: none; }
+  .bubble-dots i {
+    width: 4px;
+    height: 4px;
+    background: var(--pixel-dot);
+    animation: dotpulse 1.4s steps(1, end) infinite;
+  }
+  .bubble-dots i:nth-child(2) { animation-delay: 0.2s; }
+  .bubble-dots i:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes dotpulse {
+    0%, 100% { opacity: 0.32; }
+    25%, 70% { opacity: 1; }
+  }
+  .bubble-progress {
+    height: 3px;
+    margin-top: 6px;
+    background: var(--bubble-track);
+    overflow: hidden;
+  }
+  .bubble-progress i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--clawd);
+    transition: width 0.3s steps(6, end);
+  }
+  .bubble-progress[hidden] { display: none; }
+
+  /* ── 统计胶囊 ─────────────────────────────────────────────── */
+  .stats {
+    position: absolute;
+    left: 50%;
+    bottom: 3px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 19px;
+    padding: 0 8px;
+    border: 1px solid var(--stats-border);
+    border-radius: var(--ps-radius-pill);
+    background: var(--stats-bg);
+    color: var(--stats-ink);
+    font: 500 9.5px/1 var(--ps-font-text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+    transform: translateX(-50%);
+    transition: color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+  }
+  .stats:hover { color: var(--bubble-ink); border-color: rgba(222, 136, 109, 0.45); }
+  .stats:active { transform: translateX(-50%) scale(0.96); }
+  .stats:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .stats[hidden] { display: none; }
+  .stats .spark {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--clawd);
+    flex: none;
+  }
+
+  /* ── 状态动画 ─────────────────────────────────────────────── */
+  @keyframes breathe {
+    0%, 100% { transform: scale(1, 1); }
+    50% { transform: scale(1.018, 0.988) translateY(0.15px); }
+  }
+
+  @keyframes blink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    94%, 96% { transform: scaleY(0.08); }
+  }
+
+  @keyframes look {
+    0%, 18%, 26%, 42%, 50%, 70%, 78%, 100% { transform: translateX(0); }
+    22% { transform: translateX(0.35px); }
+    46% { transform: translateX(-0.35px); }
+    74% { transform: translateX(0.25px); }
+  }
+
+  .stage[data-mood="working"] #bot-body { animation: jitter 0.18s ease-in-out infinite alternate; }
+  .stage[data-mood="working"] .arm-l { animation: type-l 0.26s ease-in-out infinite; }
+  .stage[data-mood="working"] .arm-r { animation: type-r 0.22s ease-in-out infinite; }
+  .stage[data-mood="working"] .eyes { animation: read 1.2s ease-in-out infinite; }
+
+  .stage[data-mood="thinking"] #bot-body { animation: sway 3.8s ease-in-out infinite; }
+  .stage[data-mood="thinking"] .arm-r { animation: tap-chin 0.9s ease-in-out infinite alternate; }
+
+  .stage[data-mood="waiting"] #bot-body { animation: sway 2.6s ease-in-out infinite; }
+  .stage[data-mood="waiting"] .eyes { animation: read 2.6s ease-in-out infinite; }
+
+  .stage[data-mood="happy"] #bot-body { animation: happy-bounce 1.4s ease-in-out infinite; }
+  .stage[data-mood="happy"] .eye { animation: none; transform: scaleY(0.45); }
+
+  .stage[data-mood="sleeping"] #bot-body { animation: sleep-breathe 5s ease-in-out infinite; }
+  .stage[data-mood="sleeping"] .eye { animation: none; transform: scaleY(0.08); }
+  .stage[data-mood="sleeping"] .eyes { animation: none; }
+
+  .stage[data-mood="alert"] #bot-body { animation: shake 0.46s ease-in-out infinite; }
+  .stage[data-mood="alert"] .eye { animation: none; transform: scaleY(1.15); }
+
+  @keyframes jitter {
+    from { transform: translateY(0); }
+    to { transform: translateY(0.18px); }
+  }
+  @keyframes type-l {
+    0%, 100% { transform: rotate(42deg); }
+    50% { transform: rotate(68deg); }
+  }
+  @keyframes type-r {
+    0%, 100% { transform: rotate(-42deg); }
+    50% { transform: rotate(-68deg); }
+  }
+  @keyframes read {
+    0%, 100% { transform: translateX(-0.35px); }
+    50% { transform: translateX(0.35px); }
+  }
+  @keyframes sway {
+    0%, 100% { transform: rotate(0); }
+    25% { transform: rotate(-1.2deg); }
+    75% { transform: rotate(1.2deg); }
+  }
+  @keyframes tap-chin {
+    from { transform: rotate(-42deg); }
+    to { transform: rotate(-62deg); }
+  }
+  @keyframes happy-bounce {
+    0%, 100% { transform: translateY(0) scale(1, 1); }
+    40% { transform: translateY(-0.9px) scale(0.99, 1.01); }
+    55% { transform: translateY(0) scale(1.02, 0.98); }
+  }
+  @keyframes sleep-breathe {
+    0%, 80%, 100% { transform: scale(1, 1) translateY(0.2px); }
+    30%, 40% { transform: scale(1.015, 1.03) translateY(0.2px); }
+  }
+  @keyframes zfloat {
+    0%, 100% { opacity: 0.55; transform: translateY(2px); }
+    50% { opacity: 1; transform: translateY(-2px); }
+  }
+  @keyframes juggle-a {
+    0%, 100% { transform: translate(-28px, 30px); }
+    50% { transform: translate(8px, -12px); }
+  }
+  @keyframes juggle-b {
+    0%, 100% { transform: translate(0, 30px); }
+    50% { transform: translate(28px, -16px); }
+  }
+  @keyframes juggle-c {
+    0%, 100% { transform: translate(28px, 30px); }
+    50% { transform: translate(-4px, -10px); }
+  }
+  @keyframes ultra-pop {
+    from { opacity: 0; translate: 0 4px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  @keyframes ultra-float {
+    from { transform: translateX(-50%) translateY(0); }
+    to { transform: translateX(-50%) translateY(-2px); }
+  }
+
+  /* 一次性动作 */
+  .stage.jump #bot-body { animation: jump 0.82s cubic-bezier(0.22, 1, 0.36, 1); }
+  .stage.shake #bot-body { animation: shake 0.46s ease-in-out; }
+  .stage.spin #bot-body { animation: spin 0.78s cubic-bezier(0.22, 1, 0.36, 1); }
+  .stage.dance #bot-body { animation: dance 1.6s ease-in-out; }
+  .stage.wave .arm-r { animation: wave 0.92s ease-in-out; }
+  .stage.nod #bot-body { animation: nod 0.72s ease-in-out; }
+  .stage.dizzy #bot-body { animation: dizzy 1.2s ease-in-out; }
+  .stage.bounce #bot-body { animation: bounce 0.92s ease-in-out; }
+  .stage.roll #bot-body { animation: roll 0.92s ease-in-out; }
+  .stage.sparkle .sparkles { animation: sparkle 0.95s ease-out; }
+
+  /* 小动作：张望 / 伸懒腰 / 打哈欠 / 提醒 */
+  .stage.look .eyes { animation: glance 1.5s steps(1, end); }
+  .stage.stretch #bot-body { animation: stretch-body 1.6s ease-in-out; }
+  .stage.stretch .arm-l { animation: stretch-arm-l 1.6s ease-in-out; }
+  .stage.stretch .arm-r { animation: stretch-arm-r 1.6s ease-in-out; }
+  .stage.yawn #bot-body { animation: yawn-body 2.6s ease-in-out; }
+  .stage.yawn .eye { animation: none; transform: scaleY(0.1); }
+  .stage.yawn .arm-l { animation: stretch-arm-l 2.6s ease-in-out; }
+  .stage.yawn .arm-r { animation: stretch-arm-r 2.6s ease-in-out; }
+  .stage.attention #bot-body { animation: attention-hop 1.3s ease-in-out; }
+  .stage.attention .eye { animation: none; transform: scaleY(1.15); }
+  .stage.doze #bot-body { animation: sleep-breathe 4.5s ease-in-out; }
+  .stage.doze .eyes { animation: none; }
+  .stage.doze .eye { animation: none; transform: scaleY(0.1); }
+
+  /* 表演动作：魔法师 / 指挥 / 过热 */
+  .stage.wizard #bot-body { animation: float-soft 3s ease-in-out; }
+  .stage.wizard .arm-r { animation: wand-arm 3s ease-in-out; }
+  .stage.wizard .wand { opacity: 1; animation: wand-wave 3s ease-in-out; }
+  .stage.wizard .magic { opacity: 1; }
+  .stage.wizard .magic .m { animation: magic-pop 1.2s steps(2, end) infinite; }
+  .stage.wizard .magic .m2 { animation-delay: 0.2s; }
+  .stage.wizard .magic .m3 { animation-delay: 0.45s; }
+  .stage.conduct #bot-body { animation: conduct-bob 2.2s ease-in-out; }
+  .stage.conduct .arm-l { animation: conduct-l 2.2s ease-in-out infinite; }
+  .stage.conduct .arm-r { animation: conduct-r 2.2s ease-in-out infinite; }
+  .stage.conduct .notes { opacity: 1; }
+  .stage.conduct .note { animation: note-rise 2.2s steps(6, end) infinite; }
+  .stage.conduct .n2 { animation-delay: 0.5s; }
+  .stage.conduct .n3 { animation-delay: 1s; }
+  .stage.overheat #bot-body { animation: shake 0.46s ease-in-out infinite; }
+  .stage.overheat .eye { fill: var(--alert); animation: none; transform: scaleY(1.15); }
+  .stage.overheat .arm-r { animation: fan-self 0.4s ease-in-out infinite alternate; }
+  .stage.overheat .smoke { opacity: 1; }
+  .stage.overheat .smoke rect { animation: smoke-rise 2.4s steps(6, end) infinite; }
+  .stage.overheat .smoke .s2 { animation-delay: 0.8s; }
+  .stage.overheat .smoke .s3 { animation-delay: 1.6s; }
+
+  @keyframes jump {
+    0%, 100% { transform: translateY(0) scale(1, 1); }
+    20% { transform: translateY(0) scale(1.03, 0.94); }
+    45% { transform: translateY(-1.8px) scale(0.97, 1.05); }
+    58% { transform: translateY(-1.8px) scale(1, 1); }
+    78% { transform: translateY(0) scale(1.04, 0.95); }
+    88% { transform: translateY(0) scale(1, 1); }
+  }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-0.45px); }
+    40% { transform: translateX(0.45px); }
+    60% { transform: translateX(-0.3px); }
+    80% { transform: translateX(0.25px); }
+  }
+  @keyframes spin {
+    from { transform: rotate(0); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes dance {
+    0%, 100% { transform: rotate(0) translateY(0); }
+    25% { transform: rotate(-4deg) translateY(-0.6px); }
+    50% { transform: rotate(0) translateY(0); }
+    75% { transform: rotate(4deg) translateY(-0.6px); }
+  }
+  @keyframes wave {
+    0%, 100% { transform: rotate(0); }
+    25% { transform: rotate(-62deg); }
+    50% { transform: rotate(-28deg); }
+    75% { transform: rotate(-62deg); }
+  }
+  @keyframes nod {
+    0%, 100% { transform: translateY(0); }
+    30%, 70% { transform: translateY(0.35px); }
+  }
+  @keyframes dizzy {
+    0%, 100% { transform: rotate(0); }
+    25% { transform: rotate(-3deg); }
+    75% { transform: rotate(3deg); }
+  }
+  @keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    20%, 60% { transform: translateY(-1.1px); }
+    40%, 80% { transform: translateY(0); }
+  }
+  @keyframes roll {
+    0%, 100% { transform: translateX(0) rotate(0); }
+    30% { transform: translateX(-1px) rotate(-6deg); }
+    70% { transform: translateX(1px) rotate(6deg); }
+  }
+  @keyframes sparkle {
+    0% { opacity: 0; transform: scale(0.6); }
+    25% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.15); }
+  }
+  @keyframes glance {
+    0%, 100% { transform: translateX(0); }
+    15%, 40% { transform: translateX(-0.5px); }
+    55%, 80% { transform: translateX(0.5px); }
+  }
+  @keyframes stretch-body {
+    0%, 100% { transform: scale(1, 1); }
+    35%, 60% { transform: scale(0.97, 1.08) translateY(-0.6px); }
+    80% { transform: scale(1.01, 0.99); }
+  }
+  @keyframes stretch-arm-l {
+    0%, 100% { transform: rotate(0); }
+    35%, 60% { transform: rotate(52deg); }
+  }
+  @keyframes stretch-arm-r {
+    0%, 100% { transform: rotate(0); }
+    35%, 60% { transform: rotate(-52deg); }
+  }
+  @keyframes yawn-body {
+    0%, 100% { transform: scale(1, 1); }
+    30%, 55% { transform: scale(0.95, 1.1) translateY(-0.8px); }
+    80% { transform: scale(1.02, 0.98); }
+  }
+  @keyframes attention-hop {
+    0%, 100% { transform: translateY(0) scale(1, 1); }
+    15% { transform: translateY(-2px) scale(0.98, 1.04); }
+    30% { transform: translateY(0) scale(1.03, 0.97); }
+    50% { transform: translateY(-2px) scale(0.98, 1.04); }
+    65% { transform: translateY(0) scale(1.03, 0.97); }
+  }
+  @keyframes float-soft {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-0.7px); }
+  }
+  @keyframes wand-arm {
+    0%, 100% { transform: rotate(-28deg); }
+    50% { transform: rotate(-64deg); }
+  }
+  @keyframes wand-wave {
+    0%, 100% { transform: rotate(-6deg); }
+    50% { transform: rotate(6deg); }
+  }
+  @keyframes magic-pop {
+    0%, 100% { opacity: 0.35; transform: scale(0.6); }
+    50% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes conduct-bob {
+    0%, 100% { transform: translateY(0) rotate(0); }
+    25% { transform: translateY(-0.4px) rotate(-1deg); }
+    75% { transform: translateY(-0.4px) rotate(1deg); }
+  }
+  @keyframes conduct-l {
+    0%, 100% { transform: rotate(38deg); }
+    50% { transform: rotate(72deg); }
+  }
+  @keyframes conduct-r {
+    0%, 100% { transform: rotate(-72deg); }
+    50% { transform: rotate(-38deg); }
+  }
+  @keyframes note-rise {
+    0% { opacity: 0; transform: translateY(1.4px); }
+    25% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-2.6px); }
+  }
+  @keyframes fan-self {
+    from { transform: rotate(-30deg); }
+    to { transform: rotate(-70deg); }
+  }
+  @keyframes smoke-rise {
+    0% { opacity: 0; transform: translate(0, 1px) scale(0.8); }
+    25% { opacity: 0.85; }
+    100% { opacity: 0; transform: translate(-1px, -5px) scale(1.1); }
+  }
+
+  html.page-hidden * { animation-play-state: paused !important; }
+
+  @media (prefers-reduced-motion: reduce) {
+    #bot-body, .eye, .eyes, .arm, .sparkles, .zzz .z,
+    .bubble-dots i, .bits i, .ultra, .ultra span,
+    .wand, .magic .m, .notes .note, .smoke rect {
+      animation: none !important;
+    }
+    .bubble, .stats, .zzz, .wand, .magic, .notes, .smoke,
+    #bot-body, .eyes { transition: none; }
+    .stage.ultrathink .ultra span { opacity: 1; translate: 0 0; }
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage" role="button" tabindex="0"
+     data-mood="idle" data-online="false" data-waiting="false" data-presence="unknown"
+     aria-label="Claude 机器人，点我看看今天的数据" data-i18n-aria-label="robotAria"
+     title="点我看看今天的数据" data-i18n-title="tapTitle">
+  <div class="bubble" id="bubble" aria-live="polite">
+    <div class="bubble-paper">
+      <div class="bubble-text" id="bubbleText"></div>
+      <div class="bubble-dots" id="bubbleDots" hidden aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="bubble-progress" id="progressWrap" hidden><i id="progressFill"></i></div>
+    </div>
+  </div>
+
+  <svg class="zzz" viewBox="0 0 46 64" aria-hidden="true" shape-rendering="crispEdges">
+    <g transform="translate(1 46) scale(2)">
+      <g class="z z1"><rect x="0" y="0" width="4" height="1"/><rect x="3" y="1" width="1" height="1"/><rect x="2" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="0" y="4" width="4" height="1"/></g>
+    </g>
+    <g transform="translate(15 28) scale(2.8)">
+      <g class="z z2"><rect x="0" y="0" width="4" height="1"/><rect x="3" y="1" width="1" height="1"/><rect x="2" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="0" y="4" width="4" height="1"/></g>
+    </g>
+    <g transform="translate(29 4) scale(4)">
+      <g class="z z3"><rect x="0" y="0" width="4" height="1"/><rect x="3" y="1" width="1" height="1"/><rect x="2" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="0" y="4" width="4" height="1"/></g>
+    </g>
+  </svg>
+
+  <div class="bits" aria-hidden="true">
+    <i class="bit-red"></i><i class="bit-yellow"></i><i class="bit-green"></i>
+  </div>
+
+  <div class="ultra" aria-hidden="true"><span>u</span><span>l</span><span>t</span><span>r</span><span>a</span><span>t</span><span>h</span><span>i</span><span>n</span><span>k</span></div>
+
+  <svg class="robot" viewBox="0 0 15 16" aria-hidden="true" shape-rendering="crispEdges">
+    <rect class="shadow" x="3" y="15" width="9" height="0.8"/>
+
+    <g id="bot-body">
+      <g class="arm arm-l"><rect x="0" y="9" width="2" height="2"/></g>
+      <g class="arm arm-r"><rect x="13" y="9" width="2" height="2"/></g>
+
+      <g class="wand" aria-hidden="true">
+        <rect class="wand-stick" x="14.2" y="5.2" width="0.5" height="3.8"/>
+        <rect class="wand-star-h" x="13.75" y="4.5" width="1.4" height="0.5"/>
+        <rect class="wand-star-v" x="14.2" y="4.05" width="0.5" height="1.4"/>
+      </g>
+
+      <g class="legs">
+        <rect x="3" y="13" width="1" height="2"/>
+        <rect x="5" y="13" width="1" height="2"/>
+        <rect x="9" y="13" width="1" height="2"/>
+        <rect x="11" y="13" width="1" height="2"/>
+      </g>
+
+      <rect class="torso" x="2" y="6" width="11" height="7"/>
+
+      <g class="eyes">
+        <rect class="eye eye-l" x="4" y="8" width="1" height="2"/>
+        <rect class="eye eye-r" x="10" y="8" width="1" height="2"/>
+      </g>
+    </g>
+
+    <g class="sparkles" aria-hidden="true">
+      <!-- 像素十字星光 -->
+      <g class="sp">
+        <rect x="6.45" y="1.45" width="2.1" height="0.7"/>
+        <rect x="7.15" y="0.75" width="0.7" height="2.1"/>
+      </g>
+      <g class="sp">
+        <rect x="11.9" y="3.35" width="1.5" height="0.6"/>
+        <rect x="12.35" y="2.9" width="0.6" height="1.5"/>
+      </g>
+      <rect x="1.1" y="4.9" width="0.65" height="0.65"/>
+      <rect x="13.25" y="12.15" width="0.65" height="0.65"/>
+    </g>
+
+    <g class="magic" aria-hidden="true">
+      <g class="m m1"><rect x="6.9" y="3.9" width="1.4" height="0.5"/><rect x="7.35" y="3.45" width="0.5" height="1.4"/></g>
+      <g class="m m2"><rect x="2.1" y="4.5" width="1.1" height="0.4"/><rect x="2.45" y="4.15" width="0.4" height="1.1"/></g>
+      <g class="m m3"><rect x="11.6" y="4" width="1.1" height="0.4"/><rect x="11.95" y="3.65" width="0.4" height="1.1"/></g>
+    </g>
+
+    <g class="notes" aria-hidden="true">
+      <g transform="translate(0.2 5.6)"><g class="note n1"><rect x="0.8" y="0" width="0.4" height="2.2"/><rect x="0" y="1.8" width="1.2" height="1"/></g></g>
+      <g transform="translate(13.2 5)"><g class="note n2"><rect x="0.8" y="0" width="0.4" height="2.2"/><rect x="0" y="1.8" width="1.2" height="1"/></g></g>
+      <g transform="translate(1.6 3.4)"><g class="note n3"><rect x="0.8" y="0" width="0.4" height="2.2"/><rect x="0" y="1.8" width="1.2" height="1"/></g></g>
+    </g>
+
+    <g class="smoke" aria-hidden="true">
+      <rect class="s1" x="9" y="2.6" width="0.9" height="0.9"/>
+      <rect class="s2" x="10.6" y="1.6" width="0.8" height="0.8"/>
+      <rect class="s3" x="12" y="0.7" width="0.7" height="0.7"/>
+    </g>
+  </svg>
+</div>
+
+<button class="stats" id="stats" type="button" hidden>
+  <span class="spark" aria-hidden="true"></span>
+  <span id="statsText"></span>
+</button>
+
+<script src="pinshell-i18n.js"></script>
+<script>window.PS = window.PS || { lang: 'zh-Hans', locale: 'zh-Hans', languages: [], get: function (k, f) { return f; }, t: function (k, f) { return f; }, list: function (k, f) { return f || []; }, apply: function () {} };</script>
+<script>
+(function () {
+  'use strict';
+
+  var VERSION = '1.4.0';
+  var MOODS = ['idle', 'working', 'thinking', 'happy', 'excited', 'sleepy', 'worried', 'alert', 'waiting', 'sleeping'];
+  var ANIMATIONS = [
+    'jump', 'spin', 'shake', 'dance', 'wave', 'nod', 'dizzy', 'bounce', 'roll', 'sparkle',
+    'juggle', 'ultrathink', 'look', 'stretch', 'yawn', 'doze', 'attention', 'wizard', 'conduct', 'overheat'
+  ];
+  var TAP_ACTIONS = ANIMATIONS.slice();
+  var SLEEP_AFTER_MS = 90 * 1000;
+  var CHECK_SLEEP_MS = 15 * 1000;
+  var AMBIENT_MIN_MS = 15 * 1000;
+  var AMBIENT_JITTER_MS = 15 * 1000;
+  var bridge = window.pinshell || { on: function () {}, emit: function () {} };
+
+  var stage = document.getElementById('stage');
+  var bubble = document.getElementById('bubble');
+  var bubbleText = document.getElementById('bubbleText');
+  var bubbleDots = document.getElementById('bubbleDots');
+  var progressWrap = document.getElementById('progressWrap');
+  var progressFill = document.getElementById('progressFill');
+  var statsBtn = document.getElementById('stats');
+  var statsText = document.getElementById('statsText');
+
+  var state = {
+    mood: 'idle',
+    baseMood: 'idle',
+    task: null,
+    stats: null,
+    online: false,
+    waiting: false,
+    sleeping: false,
+    hovering: false,
+    presenceKnown: false,
+    lastEventAt: Date.now(),
+    tapCount: 0,
+    tapActionIndex: 0,
+    quipIndex: 0,
+    bubbleVisible: false,
+    bubbleMode: 'text',
+    version: VERSION
+  };
+
+  var moodTimer = 0;
+  var bubbleTimer = 0;
+  var oneShotTimer = 0;
+  var sparkleTimer = 0;
+  var ambientTimer = 0;
+
+  // ── 文本与格式化 ─────────────────────────────────────────────
+  function num(value) {
+    var n = typeof value === 'string' ? parseFloat(value) : Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+  function trimZero(text) {
+    return text.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+  }
+  function formatTokens(value, full) {
+    var n = Math.max(0, num(value));
+    if (full) {
+      return new Intl.NumberFormat(PS.locale || 'en').format(Math.round(n));
+    }
+    var zh = /^zh/i.test(PS.locale || '');
+    if (zh) {
+      if (n >= 1e8) { return trimZero((n / 1e8).toFixed(2)) + '亿'; }
+      if (n >= 1e4) { return trimZero((n / 1e4).toFixed(1)) + '万'; }
+      return new Intl.NumberFormat(PS.locale || 'zh-Hans').format(Math.round(n));
+    }
+    if (n >= 1e9) { return trimZero((n / 1e9).toFixed(2)) + 'B'; }
+    if (n >= 1e6) { return trimZero((n / 1e6).toFixed(1)) + 'M'; }
+    if (n >= 1e3) { return trimZero((n / 1e3).toFixed(1)) + 'K'; }
+    return String(Math.round(n));
+  }
+  function formatCost(value) {
+    var n = Math.max(0, num(value));
+    if (n > 0 && n < 0.01) { return '$' + n.toFixed(3); }
+    return '$' + n.toFixed(2);
+  }
+  function truncate(text, limit) {
+    var value = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+    if (value.length <= limit) { return value; }
+    return value.slice(0, limit - 1) + '…';
+  }
+  function defaultMood() {
+    if (state.task && state.task.status === 'running') { return 'working'; }
+    if (state.task && state.task.status === 'waiting') { return 'waiting'; }
+    if (state.sleeping) { return 'sleeping'; }
+    return 'idle';
+  }
+
+  function toolLabel(tool) {
+    var key = {
+      Bash: 'toolBash',
+      Read: 'toolRead',
+      Edit: 'toolEdit',
+      MultiEdit: 'toolEdit',
+      Write: 'toolWrite',
+      Glob: 'toolSearch',
+      Grep: 'toolSearch',
+      WebFetch: 'toolWeb',
+      WebSearch: 'toolWeb',
+      Task: 'toolTask',
+      TodoWrite: 'toolTodo'
+    }[String(tool || '')] || 'toolOther';
+    var fallback = {
+      toolBash: '运行指令中',
+      toolRead: '读取文件中',
+      toolEdit: '文件编辑中',
+      toolWrite: '写入文件中',
+      toolSearch: '搜索代码中',
+      toolWeb: '查询资料中',
+      toolTask: '子任务进行中',
+      toolTodo: '更新待办中',
+      toolOther: '调用工具中'
+    }[key] || '调用工具中';
+    return PS.t(key, fallback);
+  }
+
+  // ── 情绪与存在状态 ───────────────────────────────────────────
+  function applyMood(mood) {
+    if (MOODS.indexOf(mood) < 0) { return; }
+    state.mood = mood;
+    state.sleeping = mood === 'sleeping';
+    stage.dataset.mood = mood;
+    if (mood === 'thinking' && !state.task) {
+      // 表演动作期间先让位，结束后再恢复思考点
+      if (!stage.classList.contains('ultrathink') && !stage.classList.contains('juggle')) {
+        showThinkingBubble();
+      }
+    } else if (mood !== 'thinking' && state.bubbleMode === 'dots') {
+      hideBubble();
+    }
+    updateTitle();
+  }
+
+  function setMood(mood, holdMs) {
+    if (MOODS.indexOf(mood) < 0) { return; }
+    window.clearTimeout(moodTimer);
+    applyMood(mood);
+    state.baseMood = defaultMood();
+    var hold = Number(holdMs);
+    if (hold > 0 && mood !== 'sleeping') {
+      moodTimer = window.setTimeout(function () {
+        applyMood(defaultMood());
+      }, Math.min(hold, 10 * 60 * 1000));
+    }
+  }
+
+  function wake(withLine) {
+    var wasSleeping = state.sleeping;
+    state.lastEventAt = Date.now();
+    if (wasSleeping) {
+      applyMood(defaultMood() === 'sleeping' ? 'idle' : defaultMood());
+      bridge.emit('bot:wake', { at: Date.now() });
+      if (withLine) {
+        var lines = PS.list('wakeLines', ['我醒着', '刚才在想事情', '继续吧']);
+        showBubble(lines[Math.floor(Math.random() * lines.length)] || PS.t('greetBack', '又见面了'), { duration: 2600 });
+      }
+    }
+  }
+
+  function updateTitle() {
+    var title;
+    if (state.waiting) {
+      title = PS.t('waitingTitle', '需要你确认');
+    } else if (state.online) {
+      title = PS.t('onlineTitle', 'AI 在线');
+    } else {
+      title = PS.t('offlineTitle', 'AI 离线');
+    }
+    if (state.mood === 'sleeping') {
+      title = PS.t('sleepTitle', '睡着了');
+    }
+    stage.title = title + ' · ' + PS.t('tapTitle', '点我看看今天的数据');
+  }
+
+  function applyPresence(data) {
+    if (!data || typeof data !== 'object') { return; }
+    state.presenceKnown = true;
+    state.online = data.online === true;
+    state.waiting = data.waiting === true;
+    stage.dataset.presence = 'known';
+    stage.dataset.online = state.online ? 'true' : 'false';
+    stage.dataset.waiting = state.waiting ? 'true' : 'false';
+    updateTitle();
+  }
+
+  // ── 气泡 ─────────────────────────────────────────────────────
+  function showBubble(text, options) {
+    options = options || {};
+    var value = truncate(text, 96);
+    if (!value) { hideBubble(); return; }
+    state.lastEventAt = Date.now();
+    state.bubbleMode = 'text';
+    bubbleText.textContent = value;
+    bubbleDots.hidden = true;
+    bubble.classList.remove('dots');
+    bubble.classList.add('visible');
+    state.bubbleVisible = true;
+    window.clearTimeout(bubbleTimer);
+
+    if (options.progress != null && Number.isFinite(Number(options.progress))) {
+      var progress = Math.max(0, Math.min(1, Number(options.progress)));
+      progressWrap.hidden = false;
+      progressFill.style.width = Math.round(progress * 100) + '%';
+    } else {
+      progressWrap.hidden = true;
+      progressFill.style.width = '0%';
+    }
+
+    var duration = options.duration;
+    if (duration !== 0) {
+      var wait = Number(duration);
+      if (!Number.isFinite(wait) || wait <= 0) { wait = 4200; }
+      bubbleTimer = window.setTimeout(hideBubble, Math.min(wait, 20000));
+    }
+  }
+
+  // 思考中：只显示三个蓝色像素点，不随文字气泡超时消失
+  function showThinkingBubble() {
+    window.clearTimeout(bubbleTimer);
+    state.lastEventAt = Date.now();
+    state.bubbleMode = 'dots';
+    bubbleText.textContent = '';
+    bubbleDots.hidden = false;
+    progressWrap.hidden = true;
+    progressFill.style.width = '0%';
+    bubble.classList.add('visible', 'dots');
+    state.bubbleVisible = true;
+  }
+
+  function hideBubble() {
+    window.clearTimeout(bubbleTimer);
+    bubble.classList.remove('visible', 'dots');
+    bubbleDots.hidden = true;
+    state.bubbleVisible = false;
+    state.bubbleMode = 'text';
+    progressWrap.hidden = true;
+    progressFill.style.width = '0%';
+  }
+
+  // 表演结束后如果还在思考，把蓝色像素点气泡接回来
+  function syncThinkingBubble() {
+    if (state.mood !== 'thinking' || state.task || state.bubbleVisible) { return; }
+    if (stage.classList.contains('ultrathink') || stage.classList.contains('juggle')) { return; }
+    showThinkingBubble();
+  }
+
+  // ── 一次性动作 ───────────────────────────────────────────────
+  function playOneShot(name) {
+    if (ANIMATIONS.indexOf(name) < 0) { return; }
+    ANIMATIONS.forEach(function (item) {
+      if (item !== 'sparkle') { stage.classList.remove(item); }
+    });
+    if (name === 'sparkle') {
+      flashSparkles();
+      return;
+    }
+    if (name === 'juggle' || name === 'ultrathink' || name === 'overheat') {
+      // 表演动作需要上方空间，先收起任务/对话气泡
+      hideBubble();
+    }
+    void stage.offsetWidth;
+    stage.classList.add(name);
+    window.clearTimeout(oneShotTimer);
+    var duration = {
+      jump: 850, spin: 800, shake: 480, dance: 1650, wave: 950,
+      nod: 740, dizzy: 1250, bounce: 950, roll: 950,
+      look: 1500, stretch: 1600, yawn: 2600, doze: 4500, attention: 1300,
+      wizard: 3000, conduct: 2600, overheat: 2600,
+      juggle: 2400, ultrathink: 3000
+    }[name] || 900;
+    oneShotTimer = window.setTimeout(function () {
+      stage.classList.remove(name);
+      syncThinkingBubble();
+    }, duration);
+  }
+
+  function flashSparkles() {
+    stage.classList.remove('sparkle');
+    void stage.offsetWidth;
+    stage.classList.add('sparkle');
+    window.clearTimeout(sparkleTimer);
+    sparkleTimer = window.setTimeout(function () {
+      stage.classList.remove('sparkle');
+    }, 1000);
+  }
+
+  // ── 统计 ─────────────────────────────────────────────────────
+  function normalizeStats(data) {
+    if (!data || typeof data !== 'object') { return null; }
+    var todayTokens = num(data.todayTokens != null ? data.todayTokens : data.tokens);
+    var todayCost = num(
+      data.todayCostUsd != null ? data.todayCostUsd
+        : (data.costUsd != null ? data.costUsd : data.cost)
+    );
+    var seven = num(data.sevenDayTokens != null ? data.sevenDayTokens : data.sevenTokens);
+    var topModel = typeof data.topModel === 'string' ? data.topModel.trim() : '';
+    if (todayTokens <= 0 && todayCost <= 0 && seven <= 0 && !topModel) { return null; }
+    return {
+      todayTokens: todayTokens,
+      todayCost: todayCost,
+      seven: seven,
+      topModel: topModel,
+      costKnown: data.costKnown !== false
+    };
+  }
+
+  function statsLine() {
+    if (!state.stats) { return ''; }
+    if (state.stats.todayTokens > 0) {
+      return formatTokens(state.stats.todayTokens)
+        + (state.stats.costKnown ? ' · ' + formatCost(state.stats.todayCost) : '');
+    }
+    if (state.stats.seven > 0) {
+      return PS.t('sevenDayLabel', '7 天') + ' ' + formatTokens(state.stats.seven);
+    }
+    return state.stats.topModel || '';
+  }
+
+  function applyStats(data, announce) {
+    var next = normalizeStats(data);
+    var first = !state.stats && !!next;
+    state.stats = next;
+    if (!next) {
+      statsBtn.hidden = true;
+      return;
+    }
+    statsBtn.hidden = false;
+    statsText.textContent = statsLine();
+    var aria = [];
+    if (next.todayTokens > 0) {
+      aria.push(next.costKnown
+        ? PS.t('statsAria', '今日 {tokens} tokens，{cost}', {
+          tokens: formatTokens(next.todayTokens, true),
+          cost: formatCost(next.todayCost)
+        })
+        : PS.t('statsAriaTokens', '今日 {tokens} tokens', {
+          tokens: formatTokens(next.todayTokens, true)
+        }));
+    }
+    if (next.topModel) { aria.push(next.topModel); }
+    statsBtn.setAttribute('aria-label', aria.join(' · ') || statsLine());
+    statsBtn.title = aria.join(' · ');
+    if (first || announce) {
+      showBubble(nextQuip(), { duration: 3200 });
+    }
+  }
+
+  function nextQuip() {
+    var stats = state.stats;
+    if (stats) {
+      var lines = [];
+      if (stats.todayTokens > 0) {
+        lines.push(PS.t('quipTokens', '今天已经 {tokens} tokens', {
+          tokens: formatTokens(stats.todayTokens)
+        }));
+      }
+      if (stats.costKnown && stats.todayCost > 0) {
+        lines.push(PS.t('quipCost', '今天花了 {cost}', {
+          cost: formatCost(stats.todayCost)
+        }));
+      }
+      if (stats.seven > 0) {
+        lines.push(PS.t('quipSeven', '这周 {tokens}', {
+          tokens: formatTokens(stats.seven)
+        }));
+      }
+      if (stats.topModel) {
+        lines.push(PS.t('quipModel', '主力是 {model}', {
+          model: truncate(stats.topModel, 18)
+        }));
+      }
+      lines.push(PS.t('quipCare', '站起来走两步'));
+      return lines[state.quipIndex++ % lines.length];
+    }
+    var idle = PS.list('quipNoStats', ['把 Claude Code 用量推给我吧', '点我没用，去写代码', '我在待命']);
+    return idle[state.quipIndex++ % idle.length];
+  }
+
+  function greeting() {
+    var hour = new Date().getHours();
+    if (hour < 6) { return PS.t('greetNight', '还醒着？'); }
+    if (hour < 12) { return PS.t('greetMorning', '早上好 ☀️'); }
+    if (hour < 18) { return PS.t('greetAfternoon', '下午好，喝口水'); }
+    return PS.t('greetEvening', '晚上好 🌙');
+  }
+
+  // ── 事件处理 ─────────────────────────────────────────────────
+  function handleHello(data) {
+    data = data || {};
+    wake(false);
+    state.presenceKnown = true;
+    state.online = true;
+    stage.dataset.presence = 'known';
+    stage.dataset.online = 'true';
+    stage.dataset.waiting = state.waiting ? 'true' : 'false';
+    updateTitle();
+    playOneShot('wave');
+    setMood('happy', 2000);
+    var name = truncate(data.name, 16);
+    showBubble(name
+      ? PS.t('helloLine', '我在，{name}', { name: name })
+      : greeting(), { duration: 3400 });
+  }
+
+  function handleSay(data) {
+    data = data || {};
+    wake(false);
+    var text = truncate(data.text, 96);
+    if (!text) { return; }
+    var tone = String(data.tone || 'calm');
+    var moodForTone = {
+      happy: 'happy', excited: 'excited', worried: 'worried', thinking: 'thinking'
+    }[tone];
+    var explicitMood = String(data.mood || '');
+    if (!state.task && MOODS.indexOf(explicitMood) >= 0) {
+      setMood(explicitMood, 3200);
+    } else if (moodForTone && !state.task) {
+      setMood(moodForTone, 3200);
+    }
+    var duration = Number(data.duration);
+    var wait = duration > 0 ? Math.min(duration, 15000) : 4200;
+    var taskLabel = state.task && state.task.status === 'running' ? state.task.label : '';
+    showBubble(text, { duration: wait });
+    if (taskLabel) {
+      window.setTimeout(function () {
+        if (state.task && state.task.status === 'running' && state.task.label === taskLabel) {
+          showBubble(taskLabel, { duration: 0, progress: state.task.progress });
+        }
+      }, wait + 120);
+    }
+  }
+
+  function handleMood(data) {
+    data = data || {};
+    wake(false);
+    var mood = String(data.mood || '');
+    if (mood === 'sleeping') {
+      fallAsleep();
+      return;
+    }
+    setMood(mood, Number(data.holdMs) || 0);
+  }
+
+  function handlePrompt(data) {
+    data = data || {};
+    wake(false);
+    state.task = null;
+    hideBubble();
+    setMood('thinking', Math.min(Math.max(Number(data.holdMs) || 60000, 1000), 10 * 60 * 1000));
+  }
+
+  function handleWaiting(data) {
+    data = data || {};
+    wake(false);
+    setMood('waiting', 0);
+    playOneShot('attention');
+    showBubble(truncate(data.text, 80) || PS.t('taskWaiting', '需要你确认'), { duration: 0 });
+  }
+
+  function handleTask(data) {
+    data = data || {};
+    wake(false);
+    var status = String(data.status || 'running');
+    var label = truncate(data.label, 80) || (data.tool ? toolLabel(data.tool) : '');
+
+    if (status === 'done' || status === 'failed') {
+      state.task = null;
+      setMood(status === 'done' ? 'happy' : 'alert', status === 'done' ? 2600 : 3000);
+      if (status === 'done') {
+        flashSparkles();
+        playOneShot('jump');
+        showBubble(label || PS.t('taskDone', '搞定'), { duration: 2600 });
+      } else {
+        playOneShot('shake');
+        showBubble(label || PS.t('taskFailed', '出错了'), { duration: 3000 });
+      }
+      return;
+    }
+
+    var progress = Number(data.progress);
+    state.task = {
+      label: label,
+      progress: Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : null,
+      status: status === 'waiting' ? 'waiting' : 'running'
+    };
+    setMood(status === 'waiting' ? 'waiting' : 'working', 0);
+    if (status === 'waiting') { playOneShot('attention'); }
+    var taskText = label || (status === 'waiting' ? PS.t('taskWaiting', '需要你确认') : '');
+    if (taskText) {
+      showBubble(taskText, { duration: 0, progress: state.task.progress });
+    } else {
+      hideBubble();
+    }
+  }
+
+  function handleAnimate(data) {
+    data = data || {};
+    wake(false);
+    playOneShot(String(data.name || ''));
+  }
+
+  function handleCelebrate(data) {
+    data = data || {};
+    wake(false);
+    state.task = null;
+    flashSparkles();
+    playOneShot('jump');
+    setMood('happy', 2800);
+    showBubble(truncate(data.text, 96) || PS.t('taskDone', '搞定'), { duration: 2800 });
+  }
+
+  function handleAlert(data) {
+    data = data || {};
+    wake(false);
+    playOneShot('shake');
+    setMood('alert', 3200);
+    showBubble(truncate(data.text, 96) || PS.t('taskFailed', '出错了'), { duration: 3200 });
+  }
+
+  function handleReset() {
+    state.task = null;
+    hideBubble();
+    window.clearTimeout(moodTimer);
+    state.sleeping = false;
+    setMood('idle', 0);
+    state.lastEventAt = Date.now();
+  }
+
+  function fallAsleep() {
+    if (state.sleeping) { return; }
+    window.clearTimeout(moodTimer);
+    applyMood('sleeping');
+    hideBubble();
+    bridge.emit('bot:sleep', { at: Date.now() });
+  }
+
+  function checkSleep() {
+    if (document.hidden || state.sleeping || state.task || state.bubbleVisible) { return; }
+    if (isBusyAnimation()) { return; }
+    if (Date.now() - state.lastEventAt >= SLEEP_AFTER_MS) {
+      fallAsleep();
+    }
+  }
+
+  function tap(area) {
+    state.tapCount += 1;
+    wake(true);
+    window.clearTimeout(ambientTimer);
+    var action = TAP_ACTIONS[state.tapActionIndex++ % TAP_ACTIONS.length];
+    playOneShot(action);
+    var silent = action === 'juggle' || action === 'ultrathink' || action === 'overheat' || action === 'doze';
+    if (!silent) { showBubble(nextQuip(), { duration: 3600 }); }
+    scheduleAmbient();
+    bridge.emit('bot:tap', {
+      area: area,
+      count: state.tapCount,
+      mood: state.mood,
+      hasStats: !!state.stats
+    });
+  }
+
+  // ── 空闲小动作 ──
+  function isBusyAnimation() {
+    return ANIMATIONS.some(function (name) { return stage.classList.contains(name); });
+  }
+
+  function ambientAction() {
+    // 平静动作权重更高，避免透明窗口一直晃
+    var choices = ['look', 'look', 'stretch', 'yawn'];
+    if (Date.now() - state.lastEventAt > 30000) { choices.push('doze', 'doze'); }
+    var stats = state.stats;
+    if (stats) {
+      if (stats.todayTokens >= 200000) { choices.push('conduct'); }
+      if (stats.todayTokens >= 500000) { choices.push('juggle'); }
+      if (stats.todayTokens >= 2000000) { choices.push('ultrathink'); }
+      if (stats.seven >= 5000000) { choices.push('wizard'); }
+    }
+    return choices[Math.floor(Math.random() * choices.length)];
+  }
+
+  function motionReduced() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function maybeAmbient() {
+    if (document.hidden || state.mood !== 'idle' || state.sleeping || state.task) { return; }
+    if (state.waiting || state.hovering || state.bubbleVisible || isBusyAnimation()) { return; }
+    if (motionReduced()) { return; }
+    playOneShot(ambientAction());
+  }
+
+  function scheduleAmbient() {
+    window.clearTimeout(ambientTimer);
+    ambientTimer = window.setTimeout(function () {
+      maybeAmbient();
+      scheduleAmbient();
+    }, AMBIENT_MIN_MS + Math.random() * AMBIENT_JITTER_MS);
+  }
+
+  // ── 事件路由 ─────────────────────────────────────────────────
+  var handlers = {
+    'bot:hello': handleHello,
+    'bot:say': handleSay,
+    'bot:mood': handleMood,
+    'bot:prompt': handlePrompt,
+    'bot:waiting': handleWaiting,
+    'bot:task': handleTask,
+    'bot:animate': handleAnimate,
+    'bot:celebrate': handleCelebrate,
+    'bot:alert': handleAlert,
+    'bot:reset': handleReset,
+    'bot:stats': function (data) {
+      wake(false);
+      applyStats(data, !!(data && data.announce === true));
+    }
+  };
+
+  Object.keys(handlers).forEach(function (name) {
+    bridge.on(name, handlers[name]);
+  });
+
+  var aliases = {
+    'pet:hello': 'bot:hello',
+    'pet:say': 'bot:say',
+    'pet:mood': 'bot:mood',
+    'pet:task': 'bot:task',
+    'pet:animate': 'bot:animate',
+    'pet:celebrate': 'bot:celebrate',
+    'pet:alert': 'bot:alert',
+    'pet:reset': 'bot:reset'
+  };
+  Object.keys(aliases).forEach(function (name) {
+    bridge.on(name, function (data) { handlers[aliases[name]](data); });
+  });
+  bridge.on('agent:message', function (data) { handleSay(data); });
+  bridge.on('agent:presence', applyPresence);
+
+  // ── 指针与键盘 ───────────────────────────────────────────────
+  stage.addEventListener('click', function () { tap('body'); });
+  stage.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      tap('body');
+    }
+  });
+  stage.addEventListener('mouseenter', function () {
+    state.hovering = true;
+    wake(false);
+    if (stage.classList.contains('doze')) { stage.classList.remove('doze'); }
+  });
+  stage.addEventListener('mousemove', function (event) {
+    if (motionReduced()) { return; }
+    var rect = stage.getBoundingClientRect();
+    var norm = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    var dead = 0.12;
+    if (Math.abs(norm) <= dead) {
+      norm = 0;
+    } else {
+      norm = ((Math.abs(norm) - dead) / (1 - dead)) * (norm > 0 ? 1 : -1);
+    }
+    stage.style.setProperty('--lean-x', (norm * 0.28).toFixed(3) + 'px');
+    stage.style.setProperty('--glance-x', (norm * 0.5).toFixed(3) + 'px');
+  });
+  stage.addEventListener('mouseleave', function () {
+    state.hovering = false;
+    stage.style.setProperty('--lean-x', '0px');
+    stage.style.setProperty('--glance-x', '0px');
+  });
+
+  statsBtn.addEventListener('click', function (event) {
+    event.stopPropagation();
+    tap('stats');
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    document.documentElement.classList.toggle('page-hidden', document.hidden);
+    if (!document.hidden) { state.lastEventAt = Date.now(); }
+    if (document.hidden) {
+      state.hovering = false;
+      stage.style.setProperty('--lean-x', '0px');
+      stage.style.setProperty('--glance-x', '0px');
+    }
+  });
+
+  // ── 启动 ─────────────────────────────────────────────────────
+  updateTitle();
+  applyMood('idle');
+  window.setInterval(checkSleep, CHECK_SLEEP_MS);
+  scheduleAmbient();
+
+  // 第一次上线时打个招呼；之后交给 Agent。
+  window.setTimeout(function () {
+    if (!state.online) {
+      showBubble(greeting(), { duration: 3400 });
+    }
+  }, 700);
+
+  bridge.emit('bot:ready', {
+    version: VERSION,
+    mood: state.mood,
+    online: state.online,
+    hasStats: !!state.stats,
+    moods: MOODS.slice(),
+    animations: ANIMATIONS.slice(),
+    features: ['mood', 'task', 'prompt', 'waiting', 'animate', 'celebrate', 'alert', 'stats', 'presence', 'pet-alias', 'pixel-bubble', 'ambient', 'tap-cycle', 'hover-follow']
+  });
+
+  // 调试/验收用：window.ClaudeBot.state()
+  window.ClaudeBot = {
+    state: function () {
+      return {
+        version: VERSION,
+        mood: state.mood,
+        online: state.online,
+        waiting: state.waiting,
+        hasStats: !!state.stats,
+        task: state.task,
+        stats: state.stats
+      };
+    },
+    say: handleSay,
+    mood: handleMood,
+    animate: handleAnimate,
+    task: handleTask,
+    stats: applyStats,
+    ambient: maybeAmbient,
+    reset: handleReset
+  };
+})();
+</script>
+</body>
+</html>

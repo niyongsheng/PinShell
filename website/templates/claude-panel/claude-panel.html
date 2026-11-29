@@ -1,0 +1,1567 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<script type="application/json" id="pinshell:i18n">
+{
+  "default": "zh-Hans",
+  "fallback": "en",
+  "languages": {
+    "zh-Hans": {
+      "meta": {
+        "name": "Claude 面板",
+        "description": "仅统计 Claude Code 的 Token 用量、趋势、热力图与模型占比。"
+      }
+    },
+    "en": {
+      "meta": {
+        "name": "Claude Panel",
+        "description": "Claude Code token usage, trend, heatmap and model share."
+      },
+      "ui": {
+        "title": "Claude Panel",
+        "todayLabel": "Today",
+        "costLabel": "Cost",
+        "trendLabel": "30-day trend",
+        "sevenDayLabel": "7 days",
+        "thirtyDayLabel": "30 days",
+        "totalLabel": "Total",
+        "modelsLabel": "Models",
+        "activityLabel": "Activity",
+        "inclCache": "incl. cache",
+        "lessLabel": "Less",
+        "moreLabel": "More",
+        "peakLabel": "Peak {value}",
+        "peakDay": "{day} peak {value}",
+        "thirtyActive": "30 days · {n} active",
+        "activeDays": "{n} active days",
+        "avgPerDay": "~{value}/day",
+        "modelsCount": "{n} models",
+        "modelsEmpty": "No models yet",
+        "inputLabel": "input",
+        "outputLabel": "output",
+        "cachedLabel": "cached",
+        "demo": "Demo",
+        "demoTitle": "Demo data; website preview only",
+        "waiting": "Waiting for agent",
+        "waitingHint": "Appears when the agent pushes data",
+        "requested": "Refresh requested",
+        "justNow": "just now",
+        "minutesAgo": "{n} min ago",
+        "hoursAgo": "{n} h ago",
+        "daysAgo": "{n} d ago",
+        "stale": "Data may be stale",
+        "refreshTitle": "Refresh data",
+        "refreshAria": "Ask the agent to refresh data",
+        "chartAria": "Claude Code token trend, last 30 days",
+        "heatmapAria": "Claude Code activity, last 13 weeks",
+        "sliding7": "7d slide",
+        "avg7": "7-day avg {value}"
+      }
+    }
+  }
+}
+</script>
+<title>Claude 面板</title>
+<meta name="description" content="仅统计 Claude Code 的 Token 用量、趋势、热力图与模型占比。">
+<meta name="pinshell:size" content="420x360">
+<meta name="pinshell:radius" content="18">
+<meta name="pinshell:order" content="12">
+<link rel="stylesheet" href="design-tokens.css">
+<!--
+  AGENT PROTOCOL · Claude 面板（claude-panel）v1.0
+
+  只统计 Claude Code，不混入 Codex / Copilot / dsh / trae 等其它工具。
+
+  Agent → page (pinshell_emit / PinShell emit):
+    claude-panel:data {
+      today?:  { totals: { billable_total_tokens, total_tokens, total_cost_usd,
+                           cached_input_tokens, input_tokens, output_tokens,
+                           reasoning_output_tokens, conversation_count } },
+      seven?:  { totals: { ... } },
+      thirty?: { totals: { ... }, models: [{ name, tokens }] },
+      all?:    { totals: { ... } },
+      daily?:  [{ day, tokens }],        // 仅 Claude Code，建议给近 90 天
+      activeDays?: { seven, thirty, all },
+      costKnown?: true|false,             // 无可靠价格时为 false，成本显示 —
+      updatedAt?: "2026-11-29T08:00:00Z",
+      demo?: false
+    }
+      所有字段可选；daily 至少给近 7 天，给满 30 天才显示完整趋势。
+      模型名原样显示（如 deepseek-flash）。
+    claude-panel:clear {}   清除缓存与真实数据，回到等待状态
+
+  Page → agent (pinshell_poll_events):
+    claude-panel:ready    { version, hasData, demo, cached, needsData: true }
+    claude-panel:refresh  { at }                                 用户点了刷新
+
+  数据来源（Claude Code only）：
+    hook 直接读 ~/.claude/projects/**/*.jsonl，只解析 type === "assistant" 的
+    message.usage；按 message.id 全局去重，汇总 input + cache_read +
+    cache_creation + output，按本地日期归档。
+    成本不可得，costKnown=false（面板成本显示 —）。
+    不需要 usage-limits 或 heatmap 接口；热力图由 daily 生成。
+  完整抓取逻辑见 scripts/pinshell-claude-bot-hook.js（Stop hook 自动推送）。
+  真实数据缓存在 localStorage（pinshell.claude-panel.v1）；超过 10 分钟没有新数据
+  会显示琥珀色状态点。页面不会主动向 Agent 发起新一轮对话。
+-->
+<style>
+  :root {
+    --card-bg: var(--ps-surface-tile-1);
+    --card-border: rgba(255, 255, 255, 0.08);
+    --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --title-ink: var(--ps-body-on-dark);
+    --muted-ink: var(--ps-body-muted);
+    --quiet-ink: rgba(255, 255, 255, 0.42);
+    --accent: var(--ps-primary-on-dark);
+    --hairline: rgba(255, 255, 255, 0.08);
+    --grid: rgba(255, 255, 255, 0.06);
+    --track: rgba(255, 255, 255, 0.10);
+    --heat-0: rgba(255, 255, 255, 0.05);
+    --heat-1: rgba(41, 151, 255, 0.22);
+    --heat-2: rgba(41, 151, 255, 0.42);
+    --heat-3: rgba(41, 151, 255, 0.66);
+    --heat-4: rgba(41, 151, 255, 0.95);
+    --dot-idle: #6e6e73;
+    --dot-on: #30d158;
+    --dot-warn: #ff9f0a;
+    --focus: var(--ps-primary-focus);
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --card-bg: #fafafc;
+      --card-border: rgba(0, 0, 0, 0.08);
+      --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+      --title-ink: var(--ps-ink);
+      --muted-ink: rgba(29, 29, 31, 0.55);
+      --quiet-ink: rgba(29, 29, 31, 0.36);
+      --accent: var(--ps-primary);
+      --hairline: rgba(0, 0, 0, 0.08);
+      --grid: rgba(0, 0, 0, 0.06);
+      --track: rgba(0, 0, 0, 0.08);
+      --heat-0: rgba(0, 0, 0, 0.045);
+      --heat-1: rgba(0, 102, 204, 0.20);
+      --heat-2: rgba(0, 102, 204, 0.42);
+      --heat-3: rgba(0, 102, 204, 0.68);
+      --heat-4: rgba(0, 102, 204, 0.95);
+      --dot-idle: rgba(29, 29, 31, 0.28);
+      --dot-on: #28a745;
+      --dot-warn: #d97706;
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  .card {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 13px 16px 11px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: var(--ps-radius-lg);
+    box-shadow: var(--card-highlight);
+    color: var(--title-ink);
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 16px;
+    flex: none;
+  }
+
+  .logo {
+    width: 14px;
+    height: 14px;
+    color: var(--accent);
+    flex: none;
+  }
+
+  .title {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--dot-idle);
+    flex: none;
+    transition: background 0.25s ease, box-shadow 0.25s ease;
+  }
+  .dot.on {
+    background: var(--dot-on);
+    box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.13);
+  }
+  .dot.warn {
+    background: var(--dot-warn);
+    box-shadow: 0 0 0 3px rgba(255, 159, 10, 0.13);
+  }
+
+  .stamp {
+    font-size: 10px;
+    line-height: 1;
+    color: var(--muted-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .spacer { flex: 1; }
+
+  .refresh {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted-ink);
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
+  }
+  .refresh:hover { background: var(--track); color: var(--title-ink); }
+  .refresh:active { transform: var(--ps-press-scale); }
+  .refresh:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .refresh svg { width: 12px; height: 12px; }
+
+  /* ── Hero ─────────────────────────────────────────────────── */
+  .hero {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex: none;
+  }
+
+  .metric {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .metric.right { align-items: flex-end; text-align: right; flex: none; }
+
+  .value {
+    font-size: 32px;
+    line-height: 1;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .cost {
+    font-size: 17px;
+    line-height: 1;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .label {
+    font-size: 10px;
+    line-height: 1;
+    color: var(--muted-ink);
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* ── 区块标题 ─────────────────────────────────────────────── */
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    font-size: 10px;
+    line-height: 1;
+    color: var(--muted-ink);
+    letter-spacing: 0.03em;
+    flex: none;
+  }
+  .section-meta {
+    color: var(--quiet-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 72%;
+  }
+
+  /* ── 趋势 ─────────────────────────────────────────────────── */
+  .trend-block {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: none;
+  }
+
+  .peak {
+    color: var(--quiet-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 68%;
+  }
+
+  .trend {
+    position: relative;
+    height: 64px;
+    cursor: crosshair;
+  }
+
+  .trend svg {
+    display: block;
+    width: 100%;
+    height: 64px;
+    overflow: visible;
+  }
+
+  .grid-line {
+    stroke: var(--grid);
+    stroke-width: 0.5;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .area { fill: url(#areaFill); }
+  .area-top { stop-color: var(--accent); stop-opacity: 0.28; }
+  .area-bottom { stop-color: var(--accent); stop-opacity: 0; }
+
+  .line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .crosshair {
+    stroke: var(--quiet-ink);
+    stroke-width: 0.75;
+    stroke-dasharray: 2 3;
+    vector-effect: non-scaling-stroke;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .hover-dot {
+    fill: var(--accent);
+    stroke: var(--card-bg);
+    stroke-width: 1;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .today-dot {
+    fill: var(--accent);
+    stroke: var(--card-bg);
+    stroke-width: 1.2;
+  }
+
+  .axis {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 8.5px;
+    line-height: 1;
+    color: var(--quiet-ink);
+    font-variant-numeric: tabular-nums;
+    padding: 0 1px;
+    flex: none;
+  }
+
+  /* ── 汇总条 ───────────────────────────────────────────────── */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 6px 0;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+    flex: none;
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 0 10px;
+  }
+  .stat:first-child { padding-left: 0; }
+  .stat:last-child { padding-right: 0; }
+  .stat + .stat { border-left: 1px solid var(--hairline); }
+
+  .stat-label {
+    font-size: 9px;
+    line-height: 1;
+    color: var(--muted-ink);
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+
+  .stat-value {
+    font-size: 15px;
+    line-height: 1;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stat-sub {
+    font-size: 9px;
+    line-height: 1;
+    color: var(--quiet-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ── 模型 / 热力图 ────────────────────────────────────────── */
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.28fr) minmax(0, 0.9fr);
+    gap: 16px;
+    flex: none;
+    min-height: 0;
+  }
+
+  .models,
+  .activity {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .model-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .model-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 6px;
+    min-width: 0;
+    align-items: baseline;
+  }
+
+  .model-name {
+    font-size: 10.5px;
+    line-height: 1.1;
+    color: var(--title-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .model-pct {
+    font-size: 9px;
+    color: var(--muted-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .model-track {
+    grid-column: 1 / -1;
+    height: 3px;
+    border-radius: var(--ps-radius-pill);
+    background: var(--track);
+    overflow: hidden;
+  }
+  .model-track i {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .model-empty {
+    font-size: 10px;
+    color: var(--quiet-ink);
+    line-height: 1.3;
+  }
+
+  .model-note {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: auto;
+    font-size: 9px;
+    line-height: 1.3;
+    color: var(--quiet-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .model-note[hidden] { display: none; }
+
+  .heatmap {
+    display: grid;
+    grid-template-columns: repeat(13, 7px);
+    gap: 2px;
+    align-content: start;
+  }
+
+  .hm-col {
+    display: grid;
+    grid-template-rows: repeat(7, 7px);
+    gap: 2px;
+  }
+
+  .hm-cell {
+    width: 7px;
+    height: 7px;
+    border-radius: 1.5px;
+    background: var(--heat-0);
+  }
+  .hm-cell.lv-1 { background: var(--heat-1); }
+  .hm-cell.lv-2 { background: var(--heat-2); }
+  .hm-cell.lv-3 { background: var(--heat-3); }
+  .hm-cell.lv-4 { background: var(--heat-4); }
+  .hm-cell.future { opacity: 0; }
+
+  .heat-legend {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 8px;
+    color: var(--quiet-ink);
+    white-space: nowrap;
+  }
+  .heat-legend .hm-cell { width: 6px; height: 6px; }
+
+  /* ── 响应式 ───────────────────────────────────────────────── */
+  @media (max-width: 370px) {
+    .split { grid-template-columns: 1fr; }
+    .activity { display: none; }
+    .value { font-size: 28px; }
+  }
+
+  @media (max-height: 340px) {
+    .split { display: none; }
+    .card { gap: 6px; }
+    .trend, .trend svg { height: 54px; }
+  }
+
+  @media (max-height: 300px) {
+    .stats, .trend-block { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dot, .refresh, .model-track i,
+    .crosshair, .hover-dot { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="card ps-dim-surface">
+  <header class="head">
+    <svg class="logo" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="2" y="9.5" width="3" height="4.5" rx="1" fill="currentColor" opacity=".42"/>
+      <rect x="6.5" y="5.5" width="3" height="8.5" rx="1" fill="currentColor"/>
+      <rect x="11" y="2" width="3" height="12" rx="1" fill="currentColor" opacity=".7"/>
+    </svg>
+    <span class="title" data-i18n="title">Claude 面板</span>
+    <span class="dot" id="dot"></span>
+    <span class="stamp" id="stamp">等待 Agent</span>
+    <span class="spacer"></span>
+    <button class="refresh" id="refresh" type="button"
+            data-i18n-title="refreshTitle" data-i18n-aria-label="refreshAria"
+            title="刷新数据" aria-label="让 Agent 刷新数据">
+      <svg viewBox="0 0 16 16" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M13.2 7.2A5.3 5.3 0 1 1 11.5 3.6"/>
+        <path d="M13.4 2.4v3.1h-3.1"/>
+      </svg>
+    </button>
+  </header>
+
+  <section class="hero">
+    <div class="metric">
+      <span class="value" id="value">—</span>
+      <span class="label" id="period" data-i18n="todayLabel">今日</span>
+    </div>
+    <div class="metric right">
+      <span class="cost" id="cost">—</span>
+      <span class="label" data-i18n="costLabel">成本</span>
+    </div>
+  </section>
+
+  <section class="trend-block">
+    <div class="section-head">
+      <span data-i18n="trendLabel">30 天趋势</span>
+      <span class="peak" id="peak">—</span>
+    </div>
+    <div class="trend" id="trend" role="img" aria-label="Claude Code 近 30 天 Token 趋势" data-i18n-aria-label="chartAria">
+      <svg viewBox="0 0 300 68" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" class="area-top"/>
+            <stop offset="100%" class="area-bottom"/>
+          </linearGradient>
+        </defs>
+        <line class="grid-line" x1="0" y1="8" x2="300" y2="8"/>
+        <line class="grid-line" x1="0" y1="36" x2="300" y2="36"/>
+        <line class="grid-line" x1="0" y1="64" x2="300" y2="64"/>
+        <path class="area" id="areaPath" d=""/>
+        <path class="line" id="linePath" d=""/>
+        <line class="crosshair" id="crosshair" x1="0" y1="4" x2="0" y2="64"/>
+        <circle class="hover-dot" id="hoverDot" r="2.4" cx="0" cy="0"/>
+        <circle class="today-dot" id="todayDot" r="2.6" cx="0" cy="0"/>
+      </svg>
+    </div>
+    <div class="axis" id="axis"><span></span><span></span><span></span></div>
+  </section>
+
+  <section class="stats">
+    <div class="stat">
+      <span class="stat-label" data-i18n="sevenDayLabel">7 天</span>
+      <b class="stat-value" id="sevenTokens">—</b>
+      <span class="stat-sub" id="sevenSub"></span>
+    </div>
+    <div class="stat">
+      <span class="stat-label" data-i18n="thirtyDayLabel">30 天</span>
+      <b class="stat-value" id="thirtyTokens">—</b>
+      <span class="stat-sub" id="thirtySub"></span>
+    </div>
+    <div class="stat">
+      <span class="stat-label" data-i18n="totalLabel">总计</span>
+      <b class="stat-value" id="totalTokens">—</b>
+      <span class="stat-sub" id="totalSub"></span>
+    </div>
+  </section>
+
+  <div class="split">
+    <section class="models">
+      <div class="section-head">
+        <span data-i18n="modelsLabel">模型</span>
+        <span class="section-meta" id="modelCount"></span>
+      </div>
+      <div class="model-list" id="models"></div>
+      <div class="model-note" id="modelNote" hidden></div>
+    </section>
+
+    <section class="activity">
+      <div class="section-head">
+        <span data-i18n="activityLabel">活跃度</span>
+        <span class="section-meta" id="activeMeta">—</span>
+      </div>
+      <div class="heatmap" id="heatmap" role="img" aria-label="Claude Code 近 13 周活跃度（7 天滑动）" data-i18n-aria-label="heatmapAria"></div>
+      <div class="heat-legend">
+        <span data-i18n="lessLabel">少</span>
+        <span class="hm-cell lv-0"></span>
+        <span class="hm-cell lv-1"></span>
+        <span class="hm-cell lv-2"></span>
+        <span class="hm-cell lv-3"></span>
+        <span class="hm-cell lv-4"></span>
+        <span data-i18n="moreLabel">多</span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script src="pinshell-i18n.js"></script>
+<script>window.PS = window.PS || { lang: 'zh-Hans', locale: 'zh-Hans', languages: [], get: function (k, f) { return f; }, t: function (k, f) { return f; }, list: function (k, f) { return f || []; }, apply: function () {} };</script>
+<script>
+(function () {
+  'use strict';
+
+  var VERSION = '1.0.0';
+  var STALE_MS = 10 * 60 * 1000;
+  var CACHE_KEY = 'pinshell.claude-panel.v1';
+  var IS_APP = !!(window.pinshell && typeof window.pinshell.on === 'function');
+  var bridge = window.pinshell || { on: function () {}, emit: function () {} };
+
+  var els = {
+    dot: document.getElementById('dot'),
+    stamp: document.getElementById('stamp'),
+    value: document.getElementById('value'),
+    cost: document.getElementById('cost'),
+    period: document.getElementById('period'),
+    peak: document.getElementById('peak'),
+    trend: document.getElementById('trend'),
+    areaPath: document.getElementById('areaPath'),
+    linePath: document.getElementById('linePath'),
+    crosshair: document.getElementById('crosshair'),
+    hoverDot: document.getElementById('hoverDot'),
+    todayDot: document.getElementById('todayDot'),
+    axis: document.getElementById('axis'),
+    sevenTokens: document.getElementById('sevenTokens'),
+    sevenSub: document.getElementById('sevenSub'),
+    thirtyTokens: document.getElementById('thirtyTokens'),
+    thirtySub: document.getElementById('thirtySub'),
+    totalTokens: document.getElementById('totalTokens'),
+    totalSub: document.getElementById('totalSub'),
+    modelCount: document.getElementById('modelCount'),
+    models: document.getElementById('models'),
+    modelNote: document.getElementById('modelNote'),
+    activeMeta: document.getElementById('activeMeta'),
+    heatmap: document.getElementById('heatmap'),
+    refresh: document.getElementById('refresh')
+  };
+
+  var state = {
+    hasData: false,
+    demo: false,
+    cached: false,
+    costKnown: true,
+    updatedAt: 0,
+    requestedAt: 0,
+    trend: [],
+    today: null,
+    seven: null,
+    thirty: null,
+    all: null,
+    models: [],
+    heatmap: [],
+    activeDays: 0,
+    points: []
+  };
+
+  // ── 日期与格式化 ──────────────────────────────────────────────
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function dayKey(date) {
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  }
+  function todayKey() { return dayKey(new Date()); }
+  function shiftDay(key, delta) {
+    var parts = key.split('-');
+    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    date.setDate(date.getDate() + delta);
+    return dayKey(date);
+  }
+  function parseDay(key) {
+    var parts = String(key || '').split('-');
+    if (parts.length !== 3) { return null; }
+    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    return isNaN(date.getTime()) ? null : date;
+  }
+  function num(value) {
+    var n = typeof value === 'string' ? parseFloat(value) : Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+  function tokenTotal(row) {
+    if (!row || typeof row !== 'object') { return 0; }
+    if (row.billable_total_tokens != null) { return num(row.billable_total_tokens); }
+    if (row.total_tokens != null) { return num(row.total_tokens); }
+    return num(row.tokens);
+  }
+  function trimZero(text) {
+    return text.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+  }
+  function formatTokens(value, full) {
+    var n = Math.max(0, num(value));
+    if (full) {
+      return new Intl.NumberFormat(PS.locale || 'en').format(Math.round(n));
+    }
+    var zh = /^zh/i.test(PS.locale || '');
+    if (zh) {
+      if (n >= 1e8) { return trimZero((n / 1e8).toFixed(2)) + '亿'; }
+      if (n >= 1e4) { return trimZero((n / 1e4).toFixed(1)) + '万'; }
+      return new Intl.NumberFormat(PS.locale || 'zh-Hans').format(Math.round(n));
+    }
+    if (n >= 1e9) { return trimZero((n / 1e9).toFixed(2)) + 'B'; }
+    if (n >= 1e6) { return trimZero((n / 1e6).toFixed(1)) + 'M'; }
+    if (n >= 1e3) { return trimZero((n / 1e3).toFixed(1)) + 'K'; }
+    return String(Math.round(n));
+  }
+  function formatCost(value) {
+    var n = Math.max(0, num(value));
+    if (n > 0 && n < 0.01) { return '$' + n.toFixed(3); }
+    return '$' + n.toFixed(2);
+  }
+  function formatCostFull(value) {
+    var n = Math.max(0, num(value));
+    if (n === 0) { return '$0.00'; }
+    if (n < 0.01) { return '$' + trimZero(n.toFixed(4)); }
+    return '$' + n.toFixed(2);
+  }
+  function formatDayShort(key) {
+    var date = parseDay(key);
+    if (!date) { return key || ''; }
+    try {
+      return new Intl.DateTimeFormat(PS.locale || 'en', {
+        month: 'numeric',
+        day: 'numeric'
+      }).format(date);
+    } catch (error) {
+      return (date.getMonth() + 1) + '/' + date.getDate();
+    }
+  }
+
+  // ── 数据归一化（Claude only） ─────────────────────────────────
+  function zeroDay(key) {
+    return {
+      day: key, tokens: 0, cost: 0, cached: 0,
+      input: 0, output: 0, reasoning: 0, conversations: 0
+    };
+  }
+
+  function totalsOf(source) {
+    var totals = source && source.totals ? source.totals : {};
+    return {
+      tokens: tokenTotal(totals),
+      cost: num(totals.total_cost_usd),
+      cached: num(totals.cached_input_tokens),
+      input: num(totals.input_tokens),
+      output: num(totals.output_tokens),
+      reasoning: num(totals.reasoning_output_tokens),
+      conversations: num(totals.conversation_count)
+    };
+  }
+
+  function dailyMapOf(payload) {
+    var map = {};
+    var rows = Array.isArray(payload.daily) ? payload.daily : [];
+    rows.forEach(function (row) {
+      if (!row) { return; }
+      var key = String(row.day || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) { return; }
+      map[key] = num(row.tokens);
+    });
+    return map;
+  }
+
+  function buildHeatmap(dailyMap, end) {
+    var endDate = parseDay(end) || new Date();
+    var dayOfWeek = endDate.getDay();
+    var start = shiftDay(end, -(12 * 7 + dayOfWeek));
+    var values = [];
+    var days = [];
+    for (var i = 0; i < 91; i++) {
+      var key = shiftDay(start, i);
+      days.push(key);
+      values.push(dailyMap[key] || 0);
+    }
+
+    // 7-day trailing sliding-window sample: smooth daily spikes so one huge
+    // day does not wash out the rest of the heatmap.
+    var samples = [];
+    var maxSample = 0;
+    for (var s = 0; s < values.length; s++) {
+      var from = Math.max(0, s - 6);
+      var sum = 0;
+      for (var j = from; j <= s; j++) { sum += values[j]; }
+      var sample = sum / (s - from + 1);
+      samples.push(sample);
+      if (sample > maxSample) { maxSample = sample; }
+    }
+
+    var weeks = [];
+    for (var w = 0; w < 13; w++) {
+      var column = [];
+      for (var d = 0; d < 7; d++) {
+        var index = w * 7 + d;
+        var day = days[index];
+        var tokens = values[index];
+        var sample = samples[index];
+        var level = 0;
+        if (sample > 0 && maxSample > 0) {
+          level = Math.min(4, Math.max(1, Math.ceil((sample / maxSample) * 4)));
+        }
+        column.push({
+          day: day,
+          tokens: tokens,
+          sample: sample,
+          level: level,
+          future: day > end
+        });
+      }
+      weeks.push(column);
+    }
+    return weeks;
+  }
+
+  function normalizeModels(raw) {
+    var list = [];
+    (Array.isArray(raw) ? raw : []).forEach(function (item) {
+      if (!item) { return; }
+      var name = String(item.name || item.model || item.model_id || '').trim();
+      var tokens = num(item.tokens != null ? item.tokens : item.billable_total_tokens);
+      if (!name || tokens <= 0) { return; }
+      list.push({ name: name, tokens: tokens });
+    });
+    list.sort(function (a, b) { return b.tokens - a.tokens; });
+    var total = list.reduce(function (sum, item) { return sum + item.tokens; }, 0);
+    var mapped = list.slice(0, 3).map(function (item) {
+      return {
+        name: item.name,
+        tokens: item.tokens,
+        percent: total > 0 ? (item.tokens / total) * 100 : 0
+      };
+    });
+    var visible = mapped.filter(function (item) { return item.percent >= 0.5; });
+    if (!visible.length) { visible = mapped.slice(0, 1); }
+    return visible;
+  }
+
+  function normalize(payload) {
+    if (!payload || typeof payload !== 'object') { return null; }
+
+    var dailyMap = dailyMapOf(payload);
+    var end = todayKey();
+    var trend = [];
+    for (var i = 29; i >= 0; i--) {
+      var key = shiftDay(end, -i);
+      var day = zeroDay(key);
+      day.tokens = dailyMap[key] || 0;
+      trend.push(day);
+    }
+
+    var today = totalsOf(payload.today);
+    if (payload.today && payload.today.totals) {
+      trend[29].tokens = today.tokens;
+      trend[29].cost = today.cost;
+      trend[29].cached = today.cached;
+      trend[29].input = today.input;
+      trend[29].output = today.output;
+      trend[29].reasoning = today.reasoning;
+      trend[29].conversations = today.conversations;
+    }
+
+    var seven = totalsOf(payload.seven);
+    var thirty = totalsOf(payload.thirty);
+    var all = totalsOf(payload.all);
+    var active = payload.activeDays && typeof payload.activeDays === 'object'
+      ? payload.activeDays : {};
+    var activeSeven = num(active.seven);
+    var activeThirty = num(active.thirty);
+    var activeAll = num(active.all);
+    if (!activeSeven) {
+      activeSeven = trend.slice(-7).filter(function (d) { return d.tokens > 0; }).length;
+    }
+    if (!activeThirty) {
+      activeThirty = trend.filter(function (d) { return d.tokens > 0; }).length;
+    }
+    if (!activeAll) {
+      activeAll = Object.keys(dailyMap).filter(function (key) { return dailyMap[key] > 0; }).length;
+    }
+
+    var heatmap = buildHeatmap(dailyMap, end);
+    var models = normalizeModels(payload.thirty && payload.thirty.models);
+    var hasData = !!(payload.today || payload.seven || payload.thirty
+      || payload.all || (Array.isArray(payload.daily) && payload.daily.length));
+
+    var updatedAt = 0;
+    if (payload.updatedAt) {
+      var parsed = Date.parse(payload.updatedAt);
+      if (Number.isFinite(parsed)) { updatedAt = parsed; }
+    }
+
+    return {
+      trend: trend,
+      today: today,
+      seven: {
+        tokens: seven.tokens, cost: seven.cost,
+        activeDays: activeSeven,
+        avg: activeSeven > 0 ? seven.tokens / activeSeven : 0
+      },
+      thirty: {
+        tokens: thirty.tokens, cost: thirty.cost,
+        activeDays: activeThirty,
+        avg: activeThirty > 0 ? thirty.tokens / activeThirty : 0
+      },
+      all: {
+        tokens: all.tokens, cost: all.cost,
+        activeDays: activeAll
+      },
+      models: models,
+      heatmap: heatmap,
+      activeDays: activeAll,
+      hasData: hasData,
+      demo: payload.demo === true,
+      costKnown: payload.costKnown !== false,
+      updatedAt: updatedAt
+    };
+  }
+
+  // ── 演示数据（仅官网预览） ────────────────────────────────────
+  function demoPayload(refresh) {
+    var shape = [
+      0.42, 0.55, 0.72, 0.48, 0.38, 0.33, 0.30, 0.28, 0.26, 0.25,
+      0.24, 0.23, 0.22, 0.25, 0.30, 0.40, 0.52, 0.78, 0.55, 0.42,
+      0.36, 0.32, 0.30, 0.28, 0.33, 0.45, 0.62, 0.88, 0.96, 1.0
+    ];
+    if (refresh) { shape = shape.slice(7).concat(shape.slice(0, 7)); }
+    var end = new Date();
+    var today = dayKey(end);
+    var base = 700000000;
+    var daily = [];
+    var dailyMap = {};
+    for (var i = 0; i < 90; i++) {
+      var date = new Date(end);
+      date.setDate(date.getDate() - (89 - i));
+      var key = dayKey(date);
+      var tokens = i >= 60 ? Math.round(base * shape[i - 60]) : 0;
+      daily.push({ day: key, tokens: tokens });
+      dailyMap[key] = tokens;
+    }
+    var todayTokens = dailyMap[today] || 0;
+    var sum = function (days) {
+      var total = 0;
+      for (var i = 0; i < days; i++) {
+        total += dailyMap[shiftDay(today, -i)] || 0;
+      }
+      return total;
+    };
+    var active = function (days) {
+      var count = 0;
+      for (var i = 0; i < days; i++) {
+        if ((dailyMap[shiftDay(today, -i)] || 0) > 0) { count += 1; }
+      }
+      return count;
+    };
+    var activeAll = Object.keys(dailyMap).filter(function (key) { return dailyMap[key] > 0; }).length;
+    var todayTotals = {
+      billable_total_tokens: todayTokens,
+      total_tokens: todayTokens,
+      total_cost_usd: 3.31,
+      cached_input_tokens: Math.round(todayTokens * 0.82),
+      input_tokens: Math.round(todayTokens * 0.09),
+      output_tokens: Math.round(todayTokens * 0.06),
+      reasoning_output_tokens: Math.round(todayTokens * 0.03),
+      conversation_count: 128
+    };
+    var sevenTokens = sum(7);
+    var thirtyTokens = sum(30);
+    var allTokens = 10770000000;
+    var sevenTotals = {
+      billable_total_tokens: sevenTokens,
+      total_tokens: sevenTokens,
+      total_cost_usd: 18.2,
+      cached_input_tokens: Math.round(sevenTokens * 0.82),
+      input_tokens: Math.round(sevenTokens * 0.09),
+      output_tokens: Math.round(sevenTokens * 0.06),
+      reasoning_output_tokens: Math.round(sevenTokens * 0.03),
+      conversation_count: 620
+    };
+    var thirtyTotals = {
+      billable_total_tokens: thirtyTokens,
+      total_tokens: thirtyTokens,
+      total_cost_usd: 98.5,
+      cached_input_tokens: Math.round(thirtyTokens * 0.82),
+      input_tokens: Math.round(thirtyTokens * 0.09),
+      output_tokens: Math.round(thirtyTokens * 0.06),
+      reasoning_output_tokens: Math.round(thirtyTokens * 0.03),
+      conversation_count: 1050
+    };
+    var allTotals = {
+      billable_total_tokens: allTokens,
+      total_tokens: allTokens,
+      total_cost_usd: 103.21,
+      cached_input_tokens: Math.round(allTokens * 0.82),
+      input_tokens: Math.round(allTokens * 0.09),
+      output_tokens: Math.round(allTokens * 0.06),
+      reasoning_output_tokens: Math.round(allTokens * 0.03),
+      conversation_count: 1180
+    };
+    return {
+      today: { totals: todayTotals },
+      seven: { totals: sevenTotals },
+      thirty: {
+        totals: thirtyTotals,
+        models: [
+          { name: 'demo-model', tokens: Math.round(thirtyTokens * 0.82) },
+          { name: 'demo-mini', tokens: Math.round(thirtyTokens * 0.18) }
+        ]
+      },
+      all: { totals: allTotals },
+      daily: daily,
+      activeDays: {
+        seven: active(7),
+        thirty: active(30),
+        all: activeAll
+      },
+      updatedAt: new Date().toISOString(),
+      costKnown: true,
+      demo: true
+    };
+  }
+
+  // ── 图表 ─────────────────────────────────────────────────────
+  function smoothPath(points) {
+    if (!points.length) { return ''; }
+    if (points.length === 1) {
+      return 'M' + points[0][0].toFixed(1) + ' ' + points[0][1].toFixed(1);
+    }
+    var d = 'M' + points[0][0].toFixed(1) + ' ' + points[0][1].toFixed(1);
+    for (var i = 0; i < points.length - 1; i++) {
+      var p0 = points[i - 1] || points[i];
+      var p1 = points[i];
+      var p2 = points[i + 1];
+      var p3 = points[i + 2] || p2;
+      var c1x = p1[0] + (p2[0] - p0[0]) / 6;
+      var c1y = p1[1] + (p2[1] - p0[1]) / 6;
+      var c2x = p2[0] - (p3[0] - p1[0]) / 6;
+      var c2y = p2[1] - (p3[1] - p1[1]) / 6;
+      d += ' C' + c1x.toFixed(1) + ' ' + c1y.toFixed(1)
+        + ' ' + c2x.toFixed(1) + ' ' + c2y.toFixed(1)
+        + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
+    }
+    return d;
+  }
+
+  function renderTrend() {
+    var values = state.trend.map(function (day) { return day.tokens; });
+    var labels = els.axis.querySelectorAll('span');
+    var first = state.trend[0];
+    var last = state.trend[state.trend.length - 1];
+    var middle = state.trend[Math.floor(state.trend.length / 2)];
+    if (first) { labels[0].textContent = formatDayShort(first.day); }
+    if (middle) { labels[1].textContent = formatDayShort(middle.day); }
+    if (last) { labels[2].textContent = formatDayShort(last.day); }
+
+    if (!state.hasData) {
+      els.linePath.setAttribute('d', 'M3 64 L297 64');
+      els.areaPath.setAttribute('d', '');
+      els.todayDot.style.display = 'none';
+      els.peak.textContent = '—';
+      state.points = [];
+      return;
+    }
+
+    var max = 1;
+    values.forEach(function (value) { if (value > max) { max = value; } });
+    var points = values.map(function (value, index) {
+      var x = 3 + (index / Math.max(1, values.length - 1)) * 294;
+      var y = 64 - (value / max) * 56;
+      return [x, y];
+    });
+    var line = smoothPath(points);
+    els.linePath.setAttribute('d', line);
+    els.areaPath.setAttribute('d', line + ' L297 64 L3 64 Z');
+    var lastPoint = points[points.length - 1];
+    els.todayDot.setAttribute('cx', lastPoint[0].toFixed(1));
+    els.todayDot.setAttribute('cy', lastPoint[1].toFixed(1));
+    els.todayDot.style.display = '';
+    els.peak.textContent = PS.t('peakLabel', '峰值 {value}', { value: formatTokens(max) });
+    state.points = points;
+  }
+
+  function renderHero() {
+    if (!state.hasData || !state.today) {
+      els.value.textContent = '—';
+      els.value.title = PS.t('waitingHint', 'Agent 推送数据后显示');
+      els.cost.textContent = '—';
+      els.cost.title = '';
+      els.period.textContent = PS.t('waiting', '等待 Agent');
+      els.period.title = PS.t('waitingHint', 'Agent 推送数据后显示');
+      return;
+    }
+    els.value.textContent = formatTokens(state.today.tokens);
+    els.value.title = [
+      PS.t('todayLabel', '今日') + ' ' + formatTokens(state.today.tokens, true),
+      PS.t('inputLabel', '输入') + ' ' + formatTokens(state.today.input, true),
+      PS.t('outputLabel', '输出') + ' ' + formatTokens(state.today.output, true),
+      PS.t('cachedLabel', '缓存') + ' ' + formatTokens(state.today.cached, true)
+    ].join(' · ');
+    if (state.costKnown) {
+      els.cost.textContent = formatCost(state.today.cost);
+      els.cost.title = formatCostFull(state.today.cost);
+    } else {
+      els.cost.textContent = '—';
+      els.cost.title = '';
+    }
+    els.period.textContent = PS.t('todayLabel', '今日')
+      + (state.today.cached > 0 ? ' · ' + PS.t('inclCache', '含缓存') : '');
+    els.period.title = state.trend[state.trend.length - 1].day;
+  }
+
+  function renderStats() {
+    if (!state.hasData) {
+      els.sevenTokens.textContent = '—';
+      els.thirtyTokens.textContent = '—';
+      els.totalTokens.textContent = '—';
+      els.sevenSub.textContent = '';
+      els.thirtySub.textContent = '';
+      els.totalSub.textContent = '';
+      return;
+    }
+    var seven = state.seven;
+    var thirty = state.thirty;
+    var all = state.all;
+
+    els.sevenTokens.textContent = formatTokens(seven.tokens);
+    els.sevenTokens.title = formatTokens(seven.tokens, true);
+    els.sevenSub.textContent = (state.costKnown ? formatCost(seven.cost) + ' · ' : '')
+      + PS.t('activeDays', '{n} 活跃日', { n: seven.activeDays });
+
+    els.thirtyTokens.textContent = formatTokens(thirty.tokens);
+    els.thirtyTokens.title = formatTokens(thirty.tokens, true);
+    els.thirtySub.textContent = (state.costKnown ? formatCost(thirty.cost) + ' · ' : '')
+      + PS.t('avgPerDay', '~{value}/天', { value: formatTokens(thirty.avg) });
+
+    els.totalTokens.textContent = formatTokens(all.tokens);
+    els.totalTokens.title = formatTokens(all.tokens, true);
+    els.totalSub.textContent = (state.costKnown ? formatCost(all.cost) + ' · ' : '')
+      + PS.t('activeDays', '{n} 活跃日', { n: all.activeDays });
+  }
+
+  function renderModels() {
+    els.models.textContent = '';
+    if (!state.hasData || !state.models.length) {
+      var empty = document.createElement('div');
+      empty.className = 'model-empty';
+      empty.textContent = state.hasData
+        ? PS.t('modelsEmpty', '暂无模型')
+        : '—';
+      els.models.appendChild(empty);
+      els.modelCount.textContent = state.hasData ? '0' : '—';
+      return;
+    }
+    els.modelCount.textContent = PS.t('modelsCount', '{n} 个', { n: state.models.length });
+    state.models.forEach(function (model) {
+      var row = document.createElement('div');
+      row.className = 'model-row';
+
+      var name = document.createElement('span');
+      name.className = 'model-name';
+      name.textContent = model.name;
+      name.title = model.name + ' · ' + formatTokens(model.tokens, true) + ' tokens';
+
+      var pct = document.createElement('span');
+      pct.className = 'model-pct';
+      pct.textContent = model.percent.toFixed(0) + '%';
+
+      var track = document.createElement('span');
+      track.className = 'model-track';
+      var fill = document.createElement('i');
+      fill.style.width = Math.max(2, Math.min(100, model.percent)) + '%';
+      track.appendChild(fill);
+
+      row.appendChild(name);
+      row.appendChild(pct);
+      row.appendChild(track);
+      els.models.appendChild(row);
+    });
+  }
+
+  function renderModelNote() {
+    els.modelNote.textContent = '';
+    if (!state.hasData || state.models.length > 2) {
+      els.modelNote.hidden = true;
+      return;
+    }
+    els.modelNote.hidden = false;
+    var peakValue = 0;
+    var peakDay = null;
+    state.trend.forEach(function (day) {
+      if (day.tokens > peakValue) {
+        peakValue = day.tokens;
+        peakDay = day;
+      }
+    });
+    if (peakDay) {
+      var peak = document.createElement('span');
+      peak.textContent = PS.t('peakDay', '峰值 {day} · {value}', {
+        day: formatDayShort(peakDay.day),
+        value: formatTokens(peakValue)
+      });
+      els.modelNote.appendChild(peak);
+    }
+    var active = document.createElement('span');
+    active.textContent = PS.t('thirtyActive', '30 天 · {n} 活跃日', {
+      n: state.thirty.activeDays
+    });
+    els.modelNote.appendChild(active);
+  }
+
+  function renderHeatmap() {
+    els.heatmap.textContent = '';
+    (state.heatmap.length ? state.heatmap : []).forEach(function (week) {
+      var col = document.createElement('div');
+      col.className = 'hm-col';
+      week.forEach(function (cell) {
+        var square = document.createElement('span');
+        var level = Math.max(0, Math.min(4, Math.round(num(cell.level))));
+        square.className = 'hm-cell lv-' + level + (cell.future ? ' future' : '');
+        if (cell.day && !cell.future) {
+          square.title = formatDayShort(cell.day) + ' · '
+            + formatTokens(cell.tokens) + ' tokens · '
+            + PS.t('avg7', '7 天均 {value}', {
+              value: formatTokens(cell.sample || 0)
+            });
+        }
+        col.appendChild(square);
+      });
+      els.heatmap.appendChild(col);
+    });
+    if (state.hasData) {
+      els.activeMeta.textContent = PS.t('activeDays', '{n} 活跃日', {
+        n: state.activeDays
+      }) + ' · ' + PS.t('sliding7', '7 天滑动');
+    } else {
+      els.activeMeta.textContent = '—';
+    }
+  }
+
+  function updateStamp() {
+    if (state.demo) {
+      els.dot.className = 'dot';
+      els.dot.title = '';
+      els.stamp.textContent = PS.t('demo', '演示');
+      els.stamp.title = PS.t('demoTitle', '演示数据；仅网站预览显示');
+      return;
+    }
+    if (!state.hasData) {
+      if (state.requestedAt && Date.now() - state.requestedAt < 6000) {
+        els.dot.className = 'dot warn';
+        els.dot.title = '';
+        els.stamp.textContent = PS.t('requested', '已请求刷新');
+        els.stamp.title = '';
+        return;
+      }
+      els.dot.className = 'dot';
+      els.dot.title = '';
+      els.stamp.textContent = PS.t('waiting', '等待 Agent');
+      els.stamp.title = PS.t('waitingHint', 'Agent 推送数据后显示');
+      return;
+    }
+    if (state.requestedAt && Date.now() - state.requestedAt < 6000) {
+      els.dot.className = 'dot warn';
+      els.dot.title = '';
+      els.stamp.textContent = PS.t('requested', '已请求刷新');
+      els.stamp.title = '';
+      return;
+    }
+    var age = Math.max(0, Date.now() - state.updatedAt);
+    var text;
+    if (age < 45 * 1000) {
+      text = PS.t('justNow', '刚刚');
+    } else if (age < 60 * 60 * 1000) {
+      text = PS.t('minutesAgo', '{n} 分钟前', { n: Math.max(1, Math.round(age / 60000)) });
+    } else if (age < 24 * 60 * 60 * 1000) {
+      text = PS.t('hoursAgo', '{n} 小时前', { n: Math.max(1, Math.round(age / 3600000)) });
+    } else {
+      text = PS.t('daysAgo', '{n} 天前', { n: Math.max(1, Math.round(age / 86400000)) });
+    }
+    var stale = age > STALE_MS;
+    els.dot.className = 'dot' + (stale ? ' warn' : ' on');
+    els.dot.title = stale ? PS.t('stale', '数据可能已过期') : '';
+    els.stamp.textContent = text;
+    els.stamp.title = [
+      stale ? PS.t('stale', '数据可能已过期') : '',
+      state.cached ? PS.t('cachedLabel', '缓存') : ''
+    ].filter(Boolean).join(' · ');
+  }
+
+  function render() {
+    renderHero();
+    renderTrend();
+    renderStats();
+    renderModels();
+    renderModelNote();
+    renderHeatmap();
+    updateStamp();
+  }
+
+  // ── 状态切换 ─────────────────────────────────────────────────
+  function applyData(payload, options) {
+    options = options || {};
+    var next = normalize(payload);
+    if (!next) { return false; }
+    state.hasData = next.hasData;
+    state.trend = next.trend;
+    state.today = next.today;
+    state.seven = next.seven;
+    state.thirty = next.thirty;
+    state.all = next.all;
+    state.models = next.models;
+    state.heatmap = next.heatmap;
+    state.activeDays = next.activeDays;
+    state.demo = options.demo === true || next.demo;
+    state.cached = options.cached === true;
+    state.costKnown = next.costKnown;
+    state.requestedAt = 0;
+    state.updatedAt = next.updatedAt || options.savedAt || Date.now();
+    if (!options.cached && !options.demo) {
+      try {
+        window.localStorage.setItem(CACHE_KEY, JSON.stringify({
+          payload: payload,
+          savedAt: state.updatedAt
+        }));
+      } catch (error) {}
+    }
+    render();
+    return true;
+  }
+
+  function emptyState() {
+    var end = todayKey();
+    var trend = [];
+    for (var i = 29; i >= 0; i--) { trend.push(zeroDay(shiftDay(end, -i))); }
+    state.hasData = false;
+    state.demo = false;
+    state.cached = false;
+    state.costKnown = true;
+    state.updatedAt = 0;
+    state.requestedAt = 0;
+    state.trend = trend;
+    state.today = trend[29];
+    state.seven = { tokens: 0, cost: 0, activeDays: 0, avg: 0 };
+    state.thirty = { tokens: 0, cost: 0, activeDays: 0, avg: 0 };
+    state.all = { tokens: 0, cost: 0, activeDays: 0 };
+    state.models = [];
+    state.heatmap = buildHeatmap({}, end);
+    state.activeDays = 0;
+    state.points = [];
+    render();
+  }
+
+  function demoState(refresh) {
+    applyData(demoPayload(refresh), { demo: true });
+  }
+
+  function loadCache() {
+    try {
+      var raw = window.localStorage.getItem(CACHE_KEY);
+      if (!raw) { return false; }
+      var cached = JSON.parse(raw);
+      if (!cached || !cached.payload) { return false; }
+      var next = normalize(cached.payload);
+      if (!next || !next.hasData) { return false; }
+      applyData(cached.payload, {
+        cached: true,
+        savedAt: num(cached.savedAt) || Date.now()
+      });
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function clearCache() {
+    try { window.localStorage.removeItem(CACHE_KEY); } catch (error) {}
+  }
+
+  // ── 交互 ─────────────────────────────────────────────────────
+  els.trend.addEventListener('pointermove', function (event) {
+    if (!state.hasData || !state.points.length) { return; }
+    var rect = els.trend.getBoundingClientRect();
+    var ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+    var index = Math.max(0, Math.min(state.points.length - 1,
+      Math.round(ratio * (state.points.length - 1))));
+    var point = state.points[index];
+    var day = state.trend[index];
+    if (!point || !day) { return; }
+    els.crosshair.setAttribute('x1', point[0].toFixed(1));
+    els.crosshair.setAttribute('x2', point[0].toFixed(1));
+    els.hoverDot.setAttribute('cx', point[0].toFixed(1));
+    els.hoverDot.setAttribute('cy', point[1].toFixed(1));
+    els.crosshair.style.opacity = '1';
+    els.hoverDot.style.opacity = '1';
+    els.peak.textContent = formatDayShort(day.day) + ' · ' + formatTokens(day.tokens);
+  });
+
+  els.trend.addEventListener('pointerleave', function () {
+    els.crosshair.style.opacity = '0';
+    els.hoverDot.style.opacity = '0';
+    if (state.hasData) {
+      var max = 1;
+      state.trend.forEach(function (day) { if (day.tokens > max) { max = day.tokens; } });
+      els.peak.textContent = PS.t('peakLabel', '峰值 {value}', {
+        value: formatTokens(max)
+      });
+    } else {
+      els.peak.textContent = '—';
+    }
+  });
+
+  els.refresh.addEventListener('click', function () {
+    if (!IS_APP) {
+      demoState(true);
+      return;
+    }
+    state.requestedAt = Date.now();
+    updateStamp();
+    bridge.emit('claude-panel:refresh', { at: Date.now() });
+    window.setTimeout(function () {
+      if (state.requestedAt) {
+        state.requestedAt = 0;
+        updateStamp();
+      }
+    }, 6000);
+  });
+
+  bridge.on('claude-panel:data', function (payload) { applyData(payload); });
+  bridge.on('claude-panel:clear', function () {
+    clearCache();
+    if (IS_APP) { emptyState(); } else { demoState(false); }
+  });
+
+  // ── 启动 ─────────────────────────────────────────────────────
+  if (IS_APP) {
+    if (!loadCache()) { emptyState(); }
+  } else {
+    demoState(false);
+  }
+
+  bridge.emit('claude-panel:ready', {
+    version: VERSION,
+    hasData: state.hasData,
+    demo: state.demo,
+    cached: state.cached,
+    needsData: true
+  });
+
+  window.setInterval(function () {
+    if (!document.hidden) { updateStamp(); }
+  }, 30000);
+
+  // 调试/验收用：window.ClaudePanel.state()
+  window.ClaudePanel = window.TokenUsage = {
+    state: function () {
+      return {
+        version: VERSION,
+        hasData: state.hasData,
+        demo: state.demo,
+        cached: state.cached,
+        costKnown: state.costKnown,
+        updatedAt: state.updatedAt,
+        today: state.today,
+        seven: state.seven,
+        thirty: state.thirty,
+        all: state.all,
+        models: state.models,
+        activeDays: state.activeDays
+      };
+    },
+    push: applyData,
+    empty: emptyState,
+    clear: function () { clearCache(); emptyState(); }
+  };
+})();
+</script>
+</body>
+</html>

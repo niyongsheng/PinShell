@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-bot",
+  "version": "1.4.0",
+  "releaseDate": "2026-11-30",
+  "minAppVersion": "1.4.0",
+  "category": "companion",
+  "tags": [
+    "robot",
+    "agent",
+    "companion",
+    "claude-code",
+    "clawd",
+    "pixel",
+    "ultrathink"
+  ],
+  "author": {
+    "name": "Nico",
+    "url": "https://github.com/niyongsheng"
+  },
+  "listing": {
+    "zh-Hans": {
+      "tagline": "跟着 Claude Code 一起干活的像素机器人。",
+      "highlights": [
+        "Clawd 像素造型，10 种状态、20 种动作",
+        "像素气泡：思考点、睡眠 Z、聊天气泡",
+        "空闲打盹、按用量轮播小动作",
+        "点击切换动作，鼠标靠近会看向你"
+      ]
+    },
+    "en": {
+      "tagline": "A pixel Claude robot that codes along with your agent.",
+      "highlights": [
+        "Clawd pixel art with 10 states and 20 actions",
+        "Pixel bubble with thinking dots and sleep Zs",
+        "Idle dozing and usage-aware antics",
+        "Tap cycles actions; it glances at your cursor"
+      ]
+    }
+  },
+  "changelog": {
+    "1.0.0": {
+      "date": "2026-11-29",
+      "notes": {
+        "zh-Hans": "首个版本：原创像素机器人、10 种情绪、9 种动作、Token 用量胶囊与 pet:* 兼容。",
+        "en": "First release: an original pixel robot with 10 moods, 9 actions, a token usage pill and pet:* compatibility."
+      }
+    },
+    "1.1.0": {
+      "date": "2026-11-29",
+      "notes": {
+        "zh-Hans": "改用 Clawd 像素造型与对应状态动画；新增 bot:prompt / bot:waiting、工具名本地化，并支持 Claude Code hooks 自动感知思考、工具、等待和完成。",
+        "en": "Switches to Clawd pixel art with matching state animations; adds bot:prompt / bot:waiting, localized tool labels, and Claude Code hook support for thinking, tools, waiting and completion."
+      }
+    },
+    "1.2.0": {
+      "date": "2026-11-29",
+      "notes": {
+        "zh-Hans": "改名为 Claude 机器人（id claude-bot）；气泡换成像素纸片造型并贴近头顶，机器人默认尺寸收小；思考时显示蓝色像素点、睡眠时显示像素 Z；新增 juggle 与 ultrathink 动作，星光改为像素十字。",
+        "en": "Renamed to Claude Robot (id claude-bot); the bubble is now a pixel paper cutout sitting just above the head, and the robot defaults to a smaller size; blue thinking dots and pixel Zs while asleep; adds juggle and ultrathink actions, and pixel-cross sparkles."
+      }
+    },
+    "1.3.0": {
+      "date": "2026-11-29",
+      "notes": {
+        "zh-Hans": "思考中可随时触发 ultrathink，结束后恢复蓝色思考点；prompt 含 ultrathink 时 hooks 自动播放。新增 look / stretch / yawn / attention / wizard / conduct / overheat 动作；空闲时按今日与近七日用量轮播小动作，点击机器人依次切换全部动作。状态文案改为「运行指令中 / 文件编辑中 / 需要你确认」等。",
+        "en": "Ultrathink can now play during thinking and restores the blue dots afterwards; the hook auto-plays it when the prompt contains 'ultrathink'. Adds look / stretch / yawn / attention / wizard / conduct / overheat; idle antics rotate based on today's and 7-day usage, and tapping cycles through every action. Status copy now reads 'Running a command / Editing a file / Needs your confirmation'."
+      }
+    },
+    "1.4.0": {
+      "date": "2026-11-30",
+      "notes": {
+        "zh-Hans": "新增 doze 打盹动作：闭眼、缓慢呼吸、冒一个小 Z，空闲 30 秒后更容易出现；鼠标移动时机器人会轻微前倾、眼睛跟随光标。doze 也加入点击轮播。",
+        "en": "Adds a doze nap: eyes shut, slow breathing, one pixel Z, more likely after 30 seconds idle; the robot now leans slightly and glances toward the mouse cursor. Doze joins the tap cycle."
+      }
+    }
+  }
+}

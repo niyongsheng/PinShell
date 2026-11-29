@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-panel",
+  "version": "1.0.0",
+  "releaseDate": "2026-11-30",
+  "minAppVersion": "1.4.0",
+  "category": "monitoring",
+  "tags": [
+    "claude-code",
+    "tokens",
+    "usage",
+    "dashboard",
+    "ai"
+  ],
+  "author": {
+    "name": "Nico",
+    "url": "https://github.com/niyongsheng"
+  },
+  "listing": {
+    "zh-Hans": {
+      "tagline": "Claude Code 的一屏用量面板。",
+      "highlights": [
+        "仅统计 Claude Code 的 Token 与成本",
+        "30 天趋势与悬停明细",
+        "13 周活跃热力图（7 天滑动采样）",
+        "模型占比与缓存拆分"
+      ]
+    },
+    "en": {
+      "tagline": "Claude Code usage on one screen.",
+      "highlights": [
+        "Claude Code only — tokens and cost",
+        "30-day trend with hover details",
+        "13-week heatmap with 7-day sliding samples",
+        "Model share and cache detail"
+      ]
+    }
+  },
+  "changelog": {
+    "1.0.0": {
+      "date": "2026-11-30",
+      "notes": {
+        "zh-Hans": "首个版本：Claude 面板，只统计 Claude Code；直接读取 Claude Code transcript 汇总 token（成本显示为 —）。",
+        "en": "First release: Claude Panel, Claude Code only; reads Claude Code transcripts directly (cost shown as —)."
+      }
+    }
+  }
+}
