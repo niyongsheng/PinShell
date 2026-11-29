@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/e41163ae-ab77-47e9-a174-7bc201597627
 - 两种显示方式：**桌面悬浮**固定在屏幕上，或 **顶栏弹出**锚定在菜单栏图标下方（左键显示/收起，右键打开菜单）。
 - MCP 服务端与 CLI 共用同一个控制 socket；页面可以把事件推回给 Agent。
 - 控制台（⌃⌥C）：模板库、带实时预览与编辑器的本地模板、通用设置、MCP、可下载 Agent Skill 的 CLI 设置、快捷键与「关于」。
-- 在线模板库：十一款第一方模板（轮播徽章、目标进度、待办事项、系统状态、桌面宠物、番茄时钟、小决定、黑胶电台、五子棋、股票看板、工作日历），带独立版本、校验与忽略更新。可在 **控制台 → 通用 → 模板库来源** 添加其他 HTTPS 模板库，所有来源会合并到同一个模板库页。首次安装内置工作日历，即使无法访问在线模板库也能直接使用，其余模板可在控制台安装。
+- 在线模板库：十四款第一方模板（轮播徽章、链接轮播、目标进度、待办事项、系统状态、小黑、番茄时钟、小决定、黑胶电台、五子棋、股票看板、工作日历、Claude 面板、Claude 机器人），带独立版本、校验与忽略更新。可在 **控制台 → 通用 → 模板库来源** 添加其他 HTTPS 模板库，所有来源会合并到同一个模板库页。首次安装内置工作日历，即使无法访问在线模板库也能直接使用，其余模板可在控制台安装。
 - 仅驻留菜单栏，不显示 Dock 图标；支持从 GitHub Releases 检查更新，应用内下载安装包（SHA-256 校验）并交给系统安装器完成升级，安装完成后自动重启到新版本。
 
 ## 安装
@@ -83,9 +83,9 @@ make serve-site # 构建并在 http://127.0.0.1:8000 预览
 
 工具覆盖窗口与内容（`pinshell_html`、`pinshell_show`、`pinshell_set`、`pinshell_status`、`pinshell_close`）、页面交互（`pinshell_eval`、`pinshell_emit`、`pinshell_poll_events`、`pinshell_await_event`、`pinshell_state`）以及模板（`pinshell_templates` 与 `pinshell_template_*`）。MCP prompts 封装常见工作流；服务端与 CLI 共用 `~/Library/Application Support/PinShell/control.sock`。
 
-### 桌面宠物
+### 小黑
 
-请先从 **控制台（⌃⌥C）→ 在线模板库** 安装 `desktop-pet.html`。它自己会换情绪、做小动作、被摸头、打瞌睡，agent 还能通过事件通道遥控它；页面事件是队列式的，不能反向发起会话。
+小黑是一只住在屏幕角落的小黑狗。请先从 **控制台（⌃⌥C）→ 在线模板库** 安装 `desktop-pet.html`。它自己会换情绪、做小动作、被摸头、打瞌睡，agent 还能通过事件通道遥控它；页面事件是队列式的，不能反向发起会话。
 
 ```bash
 PinShell emit pet:hello '{"name":"Claude"}'
@@ -95,7 +95,21 @@ PinShell emit pet:say '{"text":"还差两个用例","mood":"working"}'
 PinShell emit pet:celebrate '{"text":"全部通过 🎉"}'
 ```
 
-agent → 页面：`pet:hello`、`pet:say`、`pet:mood`、`pet:task`、`pet:animate`、`pet:celebrate`、`pet:alert`、`pet:reset`。页面 → agent：`pet:ready`、`pet:tap`、`pet:pet`、`pet:sleep`、`pet:wake`。宠物的 AI 徽标只在 agent 阻塞在 `pinshell_await_event` / `pinshell_poll_events` 时长亮；它没有聊天输入，页面事件会留在队列里，等 agent 下次读取。MCP prompt `pet-companion` 会把整套流程串起来。
+agent → 页面：`pet:hello`、`pet:say`、`pet:mood`、`pet:task`、`pet:animate`、`pet:celebrate`、`pet:alert`、`pet:reset`。页面 → agent：`pet:ready`、`pet:tap`、`pet:pet`、`pet:sleep`、`pet:wake`。小黑的 AI 徽标只在 agent 阻塞在 `pinshell_await_event` / `pinshell_poll_events` 时长亮；它没有聊天输入，页面事件会留在队列里，等 agent 下次读取。MCP prompt `pet-companion` 会把整套流程串起来。小黑也接受 `bot:*` 事件，可以直接用同一个 Claude Code hook（`PinShell hooks install`）驱动。
+
+### Claude 机器人
+
+`claude-bot.html` 是跟着 Claude Code 状态变化的像素 Clawd。从在线模板库安装后，可以用 `bot:*` 事件驱动（也兼容 `pet:*`），或者运行 `PinShell hooks install` 安装可选的 Claude Code hooks，让它自动进入思考、打字、等待和庆祝状态。Agent 推送 `bot:stats` 后，底部胶囊会显示今日 Claude Code 用量；空闲时它会按用量轮播小动作、久了会打盹，鼠标靠近时会看向光标；点击机器人可以依次切换全部动作，prompt 里写 `ultrathink` 会触发彩虹字。Clawd 角色设计归属 Anthropic；这是社区模板，与 Anthropic 无官方隶属关系。
+
+### 链接轮播
+
+`link-carousel.html` 是头像 + 标题 + 域名的横卡轮播，默认 5 秒切换，悬停或聚焦时暂停。默认展示 GitHub 主页、PinShell 和 AudioScript 三张卡，可用 `carousel:items` 整体替换：
+
+```bash
+PinShell emit carousel:items '{"items":[{"kicker":"项目","title":"PinShell","subtitle":"为 AI 打造的实时桌面窗口","pill":"github.com/niyongsheng","tone":"blue"}],"index":0}'
+```
+
+事件：`carousel:items`、`carousel:index`、`carousel:next`、`carousel:prev`、`carousel:pause`、`carousel:resume`；页面回传 `carousel:ready`、`carousel:change`、`carousel:tap`。`tone` 可选 `orange / blue / green / pink / mono`。
 
 ## CLI
 

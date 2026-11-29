@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/e41163ae-ab77-47e9-a174-7bc201597627
 - Two display modes: a **Desktop Overlay** pinned to the screen, or a **Menu Bar Popover** anchored below the menu-bar icon (left-click to show, right-click for the menu).
 - MCP server and CLI share one control socket; pages can push events back to the agent.
 - Control console (⌃⌥C): the template library, local templates with live preview and editor, General settings, MCP setup, command-line setup with a downloadable Agent Skill, shortcuts, and About.
-- Online template library: eleven first-party templates (badges, goals, todo list, system monitor, desktop pet, pomodoro, decision maker, vinyl radio, gomoku, stock board, workday calendar) with per-template versions, checksums, and install/update/ignore actions in the console. Add other HTTPS libraries in **Console → General → Template Libraries**; all sources merge into one library page. The workday calendar is bundled on first install so the app stays usable without the online library; install the others from the console.
+- Online template library: fourteen first-party templates (badges, link carousel, goals, todo list, system monitor, Xiaohei, pomodoro, decision maker, vinyl radio, gomoku, stock board, workday calendar, Claude Panel, Claude Robot) with per-template versions, checksums, and install/update/ignore actions in the console. Add other HTTPS libraries in **Console → General → Template Libraries**; all sources merge into one library page. The workday calendar is bundled on first install so the app stays usable without the online library; install the others from the console.
 - Menu-bar only, no Dock icon; update check against GitHub Releases, with in-app installer download (SHA-256 verified) handed off to the system Installer, then an automatic restart into the new version.
 
 ## Install
@@ -83,9 +83,9 @@ Open **Console → MCP** to copy the config, or add it manually:
 
 Tools cover window and content (`pinshell_html`, `pinshell_show`, `pinshell_set`, `pinshell_status`, `pinshell_close`), page interaction (`pinshell_eval`, `pinshell_emit`, `pinshell_poll_events`, `pinshell_await_event`, `pinshell_state`), and templates (`pinshell_templates` and `pinshell_template_*`). MCP prompts package common workflows; the server and CLI share `~/Library/Application Support/PinShell/control.sock`.
 
-### Desktop pet
+### Xiaohei
 
-Install `desktop-pet.html` from **Console (⌃⌥C) → Online Template Library** first. It keeps itself alive with moods, idle behaviors, petting, and sleep, and an agent can drive it over the event channel. Page events are queued for the next agent poll; the pet cannot start a turn.
+Xiaohei is a little black dog living in the corner of your screen. Install `desktop-pet.html` from **Console (⌃⌥C) → Online Template Library** first. It keeps itself alive with moods, idle behaviors, petting, and sleep, and an agent can drive it over the event channel. Page events are queued for the next agent poll; the pet cannot start a turn.
 
 ```bash
 PinShell emit pet:hello '{"name":"Claude"}'
@@ -95,7 +95,21 @@ PinShell emit pet:say '{"text":"Two cases left","mood":"working"}'
 PinShell emit pet:celebrate '{"text":"All green 🎉"}'
 ```
 
-Agent events: `pet:hello`, `pet:say`, `pet:mood`, `pet:task`, `pet:animate`, `pet:celebrate`, `pet:alert`, `pet:reset`. Page events: `pet:ready`, `pet:tap`, `pet:pet`, `pet:sleep`, `pet:wake`. The pet's AI badge lights only while an agent is blocked in `pinshell_await_event` / `pinshell_poll_events`; it has no chat input, and page events wait in the queue until the agent next polls. The `pet-companion` MCP prompt wires the whole loop up.
+Agent events: `pet:hello`, `pet:say`, `pet:mood`, `pet:task`, `pet:animate`, `pet:celebrate`, `pet:alert`, `pet:reset`. Page events: `pet:ready`, `pet:tap`, `pet:pet`, `pet:sleep`, `pet:wake`. Xiaohei's AI badge lights only while an agent is blocked in `pinshell_await_event` / `pinshell_poll_events`; it has no chat input, and page events wait in the queue until the agent next polls. The `pet-companion` MCP prompt wires the whole loop up. Xiaohei also accepts `bot:*` events, so the same Claude Code hook (`PinShell hooks install`) can drive it.
+
+### Claude Robot
+
+`claude-bot.html` is a pixel Clawd that follows Claude Code's state. Install it from the online template library, then drive it with `bot:*` events (it also accepts `pet:*`), or run `PinShell hooks install` to install the optional Claude Code hooks to make it think, type, wait and celebrate automatically. Its bottom pill shows today's Claude Code usage when the agent pushes `bot:stats`; while idle it rotates small antics based on usage and dozes off when left alone, it glances at your cursor, tapping cycles through every action, and typing `ultrathink` in a prompt plays the rainbow word. Clawd is Anthropic's character design; this community template is not affiliated with Anthropic.
+
+### Link Carousel
+
+`link-carousel.html` is a horizontal card carousel with an avatar, title, and domain. It rotates every 5 seconds and pauses on hover or keyboard focus. The default cards cover the GitHub homepage, PinShell, and AudioScript; replace them all with `carousel:items`:
+
+```bash
+PinShell emit carousel:items '{"items":[{"kicker":"Project","title":"PinShell","subtitle":"A real-time desktop window built for AI","pill":"github.com/niyongsheng","tone":"blue"}],"index":0}'
+```
+
+Events: `carousel:items`, `carousel:index`, `carousel:next`, `carousel:prev`, `carousel:pause`, `carousel:resume`; the page emits `carousel:ready`, `carousel:change`, `carousel:tap`. `tone` is one of `orange / blue / green / pink / mono`.
 
 ## CLI
 
