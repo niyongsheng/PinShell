@@ -9,8 +9,8 @@
 "menu.position.topRight" = "右上角";
 "menu.position.bottomLeft" = "左下角";
 "menu.position.bottomRight" = "右下角";
-"menu.checkForUpdates" = "检查更新…";
-"menu.quit" = "退出 PinShell";
+"menu.checkForUpdates" = "检查更新";
+"menu.quit" = "退出";
 "menu.displayMode" = "显示方式";
 "menu.displayMode.desktop" = "桌面悬浮";
 "menu.displayMode.menuBar" = "顶栏弹出";
@@ -188,6 +188,7 @@
 "console.cli.command.templates" = "列出已安装模板";
 "console.cli.command.close" = "隐藏悬浮窗";
 "console.cli.command.quit" = "退出 PinShell 应用";
+"console.cli.command.hooks" = "安装、检查或移除 Claude Code hooks";
 "console.cli.command.mcp" = "运行 MCP stdio 服务";
 "console.cli.command.reload" = "重新加载当前 HTML 文件";
 "console.cli.command.copy" = "复制命令";

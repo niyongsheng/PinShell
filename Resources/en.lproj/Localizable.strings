@@ -9,8 +9,8 @@
 "menu.position.topRight" = "Top Right";
 "menu.position.bottomLeft" = "Bottom Left";
 "menu.position.bottomRight" = "Bottom Right";
-"menu.checkForUpdates" = "Check for Updates…";
-"menu.quit" = "Quit PinShell";
+"menu.checkForUpdates" = "Check for Updates";
+"menu.quit" = "Quit";
 "menu.displayMode" = "Display Mode";
 "menu.displayMode.desktop" = "Desktop Overlay";
 "menu.displayMode.menuBar" = "Menu Bar Popover";
@@ -188,6 +188,7 @@
 "console.cli.command.templates" = "List installed templates";
 "console.cli.command.close" = "Hide the overlay";
 "console.cli.command.quit" = "Quit the PinShell app";
+"console.cli.command.hooks" = "Install, check, or remove Claude Code hooks";
 "console.cli.command.mcp" = "Run the MCP stdio server";
 "console.cli.command.reload" = "Reload the current HTML file";
 "console.cli.command.copy" = "Copy Command";
