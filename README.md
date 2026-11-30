@@ -83,34 +83,6 @@ Open **Console → MCP** to copy the config, or add it manually:
 
 Tools cover window and content (`pinshell_html`, `pinshell_show`, `pinshell_set`, `pinshell_status`, `pinshell_close`), page interaction (`pinshell_eval`, `pinshell_emit`, `pinshell_poll_events`, `pinshell_await_event`, `pinshell_state`), and templates (`pinshell_templates` and `pinshell_template_*`). MCP prompts package common workflows; the server and CLI share `~/Library/Application Support/PinShell/control.sock`.
 
-### Xiaohei
-
-Xiaohei is a little black dog living in the corner of your screen. Install `desktop-pet.html` from **Console (⌃⌥C) → Online Template Library** first. It keeps itself alive with moods, idle behaviors, petting, and sleep, and an agent can drive it over the event channel. Page events are queued for the next agent poll; the pet cannot start a turn.
-
-```bash
-PinShell emit pet:hello '{"name":"Claude"}'
-PinShell emit pet:mood '{"mood":"thinking"}'
-PinShell emit pet:task '{"label":"Running tests","progress":0.4,"status":"running"}'
-PinShell emit pet:say '{"text":"Two cases left","mood":"working"}'
-PinShell emit pet:celebrate '{"text":"All green 🎉"}'
-```
-
-Agent events: `pet:hello`, `pet:say`, `pet:mood`, `pet:task`, `pet:animate`, `pet:celebrate`, `pet:alert`, `pet:reset`. Page events: `pet:ready`, `pet:tap`, `pet:pet`, `pet:sleep`, `pet:wake`. Xiaohei's AI badge lights only while an agent is blocked in `pinshell_await_event` / `pinshell_poll_events`; it has no chat input, and page events wait in the queue until the agent next polls. The `pet-companion` MCP prompt wires the whole loop up. Xiaohei also accepts `bot:*` events, so the same Claude Code hook (`PinShell hooks install`) can drive it.
-
-### Claude Robot
-
-`claude-bot.html` is a pixel Clawd that follows Claude Code's state. Install it from the online template library, then drive it with `bot:*` events (it also accepts `pet:*`), or run `PinShell hooks install` to install the optional Claude Code hooks to make it think, type, wait and celebrate automatically. Its bottom pill shows today's Claude Code usage when the agent pushes `bot:stats`; while idle it rotates small antics based on usage and dozes off when left alone, it glances at your cursor, tapping cycles through every action, and typing `ultrathink` in a prompt plays the rainbow word. Clawd is Anthropic's character design; this community template is not affiliated with Anthropic.
-
-### Link Carousel
-
-`link-carousel.html` is a horizontal card carousel with an avatar, title, and domain. It rotates every 5 seconds and pauses on hover or keyboard focus. The default cards cover the GitHub homepage, PinShell, and AudioScript; replace them all with `carousel:items`:
-
-```bash
-PinShell emit carousel:items '{"items":[{"kicker":"Project","title":"PinShell","subtitle":"A real-time desktop window built for AI","pill":"github.com/niyongsheng","tone":"blue"}],"index":0}'
-```
-
-Events: `carousel:items`, `carousel:index`, `carousel:next`, `carousel:prev`, `carousel:pause`, `carousel:resume`; the page emits `carousel:ready`, `carousel:change`, `carousel:tap`. `tone` is one of `orange / blue / green / pink / mono`.
-
 ## CLI
 
 If the app is not running, the command launches it and waits for the control socket.
