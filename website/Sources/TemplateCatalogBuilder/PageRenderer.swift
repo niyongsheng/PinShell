@@ -160,7 +160,7 @@ enum PageRenderer {
                 title: isEN ? "Template Library — PinShell" : "模板库 — PinShell",
                 description: isEN
                     ? "Ten live HTML templates for your PinShell overlay: productivity, monitoring, focus, play, and companionship."
-                    : "十款可运行的 HTML 模板：效率、监控、专注、娱乐与陪伴，让 PinShell 的窗口立刻有用。",
+                    : "丰富的 HTML 模板：效率、监控、专注、娱乐与陪伴，让 PinShell 的窗口立刻有用。",
                 langSwitchPath: otherLanguagePath(language.id, paths: galleryPaths,
                                                   fallback: "templates/index.html"),
                 jsonLD: galleryJSONLD)
