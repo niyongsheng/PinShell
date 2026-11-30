@@ -30,6 +30,9 @@
         "totalLabel": "Total",
         "modelsLabel": "Models",
         "activityLabel": "Activity",
+        "weekMon": "Mon",
+        "weekWed": "Wed",
+        "weekFri": "Fri",
         "inclCache": "incl. cache",
         "lessLabel": "Less",
         "moreLabel": "More",
@@ -43,18 +46,16 @@
         "inputLabel": "input",
         "outputLabel": "output",
         "cachedLabel": "cached",
+        "costHint": "Estimated from public list prices",
         "demo": "Demo",
         "demoTitle": "Demo data; website preview only",
         "waiting": "Waiting for agent",
         "waitingHint": "Appears when the agent pushes data",
-        "requested": "Refresh requested",
         "justNow": "just now",
         "minutesAgo": "{n} min ago",
         "hoursAgo": "{n} h ago",
         "daysAgo": "{n} d ago",
         "stale": "Data may be stale",
-        "refreshTitle": "Refresh data",
-        "refreshAria": "Ask the agent to refresh data",
         "chartAria": "Claude Code token trend, last 30 days",
         "heatmapAria": "Claude Code activity, last 13 weeks",
         "sliding7": "7d slide",
@@ -85,7 +86,7 @@
       all?:    { totals: { ... } },
       daily?:  [{ day, tokens }],        // 仅 Claude Code，建议给近 90 天
       activeDays?: { seven, thirty, all },
-      costKnown?: true|false,             // 无可靠价格时为 false，成本显示 —
+      costKnown?: true|false,             // 无金额时为 false；模板可按内置参考价估算
       updatedAt?: "2026-11-29T08:00:00Z",
       demo?: false
     }
@@ -95,13 +96,13 @@
 
   Page → agent (pinshell_poll_events):
     claude-panel:ready    { version, hasData, demo, cached, needsData: true }
-    claude-panel:refresh  { at }                                 用户点了刷新
 
   数据来源（Claude Code only）：
     hook 直接读 ~/.claude/projects/**/*.jsonl，只解析 type === "assistant" 的
     message.usage；按 message.id 全局去重，汇总 input + cache_read +
     cache_creation + output，按本地日期归档。
-    成本不可得，costKnown=false（面板成本显示 —）。
+    transcripts 里没有金额；模型命中内置参考价表（如 deepseek-flash）时，
+    面板按 token 估算成本并在 tooltip 标注“参考价”，未知模型仍显示 —。
     不需要 usage-limits 或 heatmap 接口；热力图由 daily 生成。
   完整抓取逻辑见 scripts/pinshell-claude-bot-hook.js（Stop hook 自动推送）。
   真实数据缓存在 localStorage（pinshell.claude-panel.v1）；超过 10 分钟没有新数据
@@ -120,19 +121,19 @@
     --grid: rgba(255, 255, 255, 0.06);
     --track: rgba(255, 255, 255, 0.10);
     --heat-0: rgba(255, 255, 255, 0.05);
-    --heat-1: rgba(41, 151, 255, 0.22);
-    --heat-2: rgba(41, 151, 255, 0.42);
-    --heat-3: rgba(41, 151, 255, 0.66);
-    --heat-4: rgba(41, 151, 255, 0.95);
+    --heat-rgb: 41, 151, 255;
+    --heat-1: rgba(var(--heat-rgb), 0.22);
+    --heat-2: rgba(var(--heat-rgb), 0.42);
+    --heat-3: rgba(var(--heat-rgb), 0.66);
+    --heat-4: rgba(var(--heat-rgb), 0.95);
     --dot-idle: #6e6e73;
     --dot-on: #30d158;
     --dot-warn: #ff9f0a;
-    --focus: var(--ps-primary-focus);
   }
 
   @media (prefers-color-scheme: light) {
     :root {
-      --card-bg: #fafafc;
+      --card-bg: var(--ps-surface-pearl);
       --card-border: rgba(0, 0, 0, 0.08);
       --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.75);
       --title-ink: var(--ps-ink);
@@ -143,10 +144,11 @@
       --grid: rgba(0, 0, 0, 0.06);
       --track: rgba(0, 0, 0, 0.08);
       --heat-0: rgba(0, 0, 0, 0.045);
-      --heat-1: rgba(0, 102, 204, 0.20);
-      --heat-2: rgba(0, 102, 204, 0.42);
-      --heat-3: rgba(0, 102, 204, 0.68);
-      --heat-4: rgba(0, 102, 204, 0.95);
+      --heat-rgb: 0, 102, 204;
+      --heat-1: rgba(var(--heat-rgb), 0.20);
+      --heat-2: rgba(var(--heat-rgb), 0.42);
+      --heat-3: rgba(var(--heat-rgb), 0.68);
+      --heat-4: rgba(var(--heat-rgb), 0.95);
       --dot-idle: rgba(29, 29, 31, 0.28);
       --dot-on: #28a745;
       --dot-warn: #d97706;
@@ -218,27 +220,6 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-
-  .spacer { flex: 1; }
-
-  .refresh {
-    width: 22px;
-    height: 22px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--muted-ink);
-    cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
-  }
-  .refresh:hover { background: var(--track); color: var(--title-ink); }
-  .refresh:active { transform: var(--ps-press-scale); }
-  .refresh:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .refresh svg { width: 12px; height: 12px; }
 
   /* ── Hero ─────────────────────────────────────────────────── */
   .hero {
@@ -526,11 +507,34 @@
   }
   .model-note[hidden] { display: none; }
 
+  /* GitHub 式热力图：左侧星期刻度 + 13 周网格 */
+  .heat-body {
+    display: flex;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  .heat-labels {
+    flex: none;
+    display: grid;
+    grid-template-rows: repeat(7, 7px);
+    gap: 2px;
+    font-size: 7px;
+    line-height: 7px;
+    color: var(--quiet-ink);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
   .heatmap {
+    flex: 1;
+    min-width: 0;
     display: grid;
     grid-template-columns: repeat(13, 7px);
     gap: 2px;
     align-content: start;
+    /* 列均匀铺满整段宽度，避免右侧留白 */
+    justify-content: space-between;
   }
 
   .hm-col {
@@ -579,7 +583,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .dot, .refresh, .model-track i,
+    .dot, .model-track i,
     .crosshair, .hover-dot { transition: none; }
   }
 </style>
@@ -595,16 +599,6 @@
     <span class="title" data-i18n="title">Claude 面板</span>
     <span class="dot" id="dot"></span>
     <span class="stamp" id="stamp">等待 Agent</span>
-    <span class="spacer"></span>
-    <button class="refresh" id="refresh" type="button"
-            data-i18n-title="refreshTitle" data-i18n-aria-label="refreshAria"
-            title="刷新数据" aria-label="让 Agent 刷新数据">
-      <svg viewBox="0 0 16 16" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M13.2 7.2A5.3 5.3 0 1 1 11.5 3.6"/>
-        <path d="M13.4 2.4v3.1h-3.1"/>
-      </svg>
-    </button>
   </header>
 
   <section class="hero">
@@ -677,7 +671,18 @@
         <span data-i18n="activityLabel">活跃度</span>
         <span class="section-meta" id="activeMeta">—</span>
       </div>
-      <div class="heatmap" id="heatmap" role="img" aria-label="Claude Code 近 13 周活跃度（7 天滑动）" data-i18n-aria-label="heatmapAria"></div>
+      <div class="heat-body">
+        <div class="heat-labels" aria-hidden="true">
+          <span></span>
+          <span data-i18n="weekMon">一</span>
+          <span></span>
+          <span data-i18n="weekWed">三</span>
+          <span></span>
+          <span data-i18n="weekFri">五</span>
+          <span></span>
+        </div>
+        <div class="heatmap" id="heatmap" role="img" aria-label="Claude Code 近 13 周活跃度（7 天滑动）" data-i18n-aria-label="heatmapAria"></div>
+      </div>
       <div class="heat-legend">
         <span data-i18n="lessLabel">少</span>
         <span class="hm-cell lv-0"></span>
@@ -727,8 +732,7 @@
     models: document.getElementById('models'),
     modelNote: document.getElementById('modelNote'),
     activeMeta: document.getElementById('activeMeta'),
-    heatmap: document.getElementById('heatmap'),
-    refresh: document.getElementById('refresh')
+    heatmap: document.getElementById('heatmap')
   };
 
   var state = {
@@ -736,8 +740,8 @@
     demo: false,
     cached: false,
     costKnown: true,
+    costEstimated: false,
     updatedAt: 0,
-    requestedAt: 0,
     trend: [],
     today: null,
     seven: null,
@@ -746,18 +750,24 @@
     models: [],
     heatmap: [],
     activeDays: 0,
-    points: []
+    points: [],
+    peak: null
   };
+  var hoverIndex = -1;
 
   // ── 日期与格式化 ──────────────────────────────────────────────
+  var formatterLocale = PS.locale || 'en';
+  var numberFormatter = new Intl.NumberFormat(formatterLocale);
+  var dayFormatter = null;
+
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function dayKey(date) {
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
   }
   function todayKey() { return dayKey(new Date()); }
   function shiftDay(key, delta) {
-    var parts = key.split('-');
-    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    var date = parseDay(key);
+    if (!date) { return key; }
     date.setDate(date.getDate() + delta);
     return dayKey(date);
   }
@@ -783,38 +793,39 @@
   function formatTokens(value, full) {
     var n = Math.max(0, num(value));
     if (full) {
-      return new Intl.NumberFormat(PS.locale || 'en').format(Math.round(n));
+      return numberFormatter.format(Math.round(n));
     }
-    var zh = /^zh/i.test(PS.locale || '');
-    if (zh) {
+    if (PS.lang === 'zh-Hans') {
       if (n >= 1e8) { return trimZero((n / 1e8).toFixed(2)) + '亿'; }
       if (n >= 1e4) { return trimZero((n / 1e4).toFixed(1)) + '万'; }
-      return new Intl.NumberFormat(PS.locale || 'zh-Hans').format(Math.round(n));
+      return numberFormatter.format(Math.round(n));
     }
     if (n >= 1e9) { return trimZero((n / 1e9).toFixed(2)) + 'B'; }
     if (n >= 1e6) { return trimZero((n / 1e6).toFixed(1)) + 'M'; }
     if (n >= 1e3) { return trimZero((n / 1e3).toFixed(1)) + 'K'; }
     return String(Math.round(n));
   }
-  function formatCost(value) {
+  function formatCost(value, full) {
     var n = Math.max(0, num(value));
+    if (full) {
+      if (n === 0) { return '$0.00'; }
+      if (n < 0.01) { return '$' + trimZero(n.toFixed(4)); }
+      return '$' + n.toFixed(2);
+    }
     if (n > 0 && n < 0.01) { return '$' + n.toFixed(3); }
-    return '$' + n.toFixed(2);
-  }
-  function formatCostFull(value) {
-    var n = Math.max(0, num(value));
-    if (n === 0) { return '$0.00'; }
-    if (n < 0.01) { return '$' + trimZero(n.toFixed(4)); }
     return '$' + n.toFixed(2);
   }
   function formatDayShort(key) {
     var date = parseDay(key);
     if (!date) { return key || ''; }
     try {
-      return new Intl.DateTimeFormat(PS.locale || 'en', {
-        month: 'numeric',
-        day: 'numeric'
-      }).format(date);
+      if (!dayFormatter) {
+        dayFormatter = new Intl.DateTimeFormat(formatterLocale, {
+          month: 'numeric',
+          day: 'numeric'
+        });
+      }
+      return dayFormatter.format(date);
     } catch (error) {
       return (date.getMonth() + 1) + '/' + date.getDate();
     }
@@ -854,6 +865,7 @@
   }
 
   function buildHeatmap(dailyMap, end) {
+    // GitHub 式日历网格：列 = 周，行 = 星期几；最后一列是本周，未来格子留空。
     var endDate = parseDay(end) || new Date();
     var dayOfWeek = endDate.getDay();
     var start = shiftDay(end, -(12 * 7 + dayOfWeek));
@@ -926,6 +938,45 @@
     return visible;
   }
 
+  // 参考价（USD / 1M tokens）：deepseek-flash 官方公开价的峰谷中值。
+  // 数据源（transcripts）没有金额，这里只做“大概参考”，价格变化时更新此表即可。
+  var MODEL_PRICES = {
+    'deepseek-flash': { input: 0.225, cached: 0.0045, output: 0.90 }
+  };
+
+  function priceForModel(name) {
+    var key = String(name || '').toLowerCase().replace(/\[.*\]$/, '').trim();
+    return MODEL_PRICES[key] || null;
+  }
+
+  /// 按 30 天模型占比加权；有未知模型时返回 null，宁可不显示也不乱猜。
+  function priceForModels(models) {
+    if (!models.length) { return null; }
+    var weight = 0;
+    var price = { input: 0, cached: 0, output: 0 };
+    for (var i = 0; i < models.length; i += 1) {
+      var unit = priceForModel(models[i].name);
+      if (!unit) { return null; }
+      weight += models[i].tokens;
+      price.input += unit.input * models[i].tokens;
+      price.cached += unit.cached * models[i].tokens;
+      price.output += unit.output * models[i].tokens;
+    }
+    if (weight <= 0) { return null; }
+    return {
+      input: price.input / weight,
+      cached: price.cached / weight,
+      output: price.output / weight
+    };
+  }
+
+  function estimateCost(total, price) {
+    if (!total || !price) { return 0; }
+    return (total.input * price.input
+      + total.cached * price.cached
+      + total.output * price.output) / 1e6;
+  }
+
   function normalize(payload) {
     if (!payload || typeof payload !== 'object') { return null; }
 
@@ -941,13 +992,7 @@
 
     var today = totalsOf(payload.today);
     if (payload.today && payload.today.totals) {
-      trend[29].tokens = today.tokens;
-      trend[29].cost = today.cost;
-      trend[29].cached = today.cached;
-      trend[29].input = today.input;
-      trend[29].output = today.output;
-      trend[29].reasoning = today.reasoning;
-      trend[29].conversations = today.conversations;
+      Object.assign(trend[trend.length - 1], today);
     }
 
     var seven = totalsOf(payload.seven);
@@ -970,6 +1015,18 @@
 
     var heatmap = buildHeatmap(dailyMap, end);
     var models = normalizeModels(payload.thirty && payload.thirty.models);
+    var price = priceForModels(models);
+    var costKnown = payload.costKnown !== false;
+    var costEstimated = false;
+    if (!costKnown && price) {
+      today.cost = estimateCost(today, price);
+      seven.cost = estimateCost(seven, price);
+      thirty.cost = estimateCost(thirty, price);
+      all.cost = estimateCost(all, price);
+      trend[trend.length - 1].cost = today.cost;
+      costKnown = true;
+      costEstimated = true;
+    }
     var hasData = !!(payload.today || payload.seven || payload.thirty
       || payload.all || (Array.isArray(payload.daily) && payload.daily.length));
 
@@ -1001,19 +1058,32 @@
       activeDays: activeAll,
       hasData: hasData,
       demo: payload.demo === true,
-      costKnown: payload.costKnown !== false,
+      costKnown: costKnown,
+      costEstimated: costEstimated,
       updatedAt: updatedAt
     };
   }
 
   // ── 演示数据（仅官网预览） ────────────────────────────────────
-  function demoPayload(refresh) {
+  function demoTotals(tokens, cost, conversations) {
+    return {
+      billable_total_tokens: tokens,
+      total_tokens: tokens,
+      total_cost_usd: cost,
+      cached_input_tokens: Math.round(tokens * 0.82),
+      input_tokens: Math.round(tokens * 0.09),
+      output_tokens: Math.round(tokens * 0.06),
+      reasoning_output_tokens: Math.round(tokens * 0.03),
+      conversation_count: conversations
+    };
+  }
+
+  function demoPayload() {
     var shape = [
       0.42, 0.55, 0.72, 0.48, 0.38, 0.33, 0.30, 0.28, 0.26, 0.25,
       0.24, 0.23, 0.22, 0.25, 0.30, 0.40, 0.52, 0.78, 0.55, 0.42,
       0.36, 0.32, 0.30, 0.28, 0.33, 0.45, 0.62, 0.88, 0.96, 1.0
     ];
-    if (refresh) { shape = shape.slice(7).concat(shape.slice(0, 7)); }
     var end = new Date();
     var today = dayKey(end);
     var base = 700000000;
@@ -1035,57 +1105,13 @@
       }
       return total;
     };
-    var active = function (days) {
-      var count = 0;
-      for (var i = 0; i < days; i++) {
-        if ((dailyMap[shiftDay(today, -i)] || 0) > 0) { count += 1; }
-      }
-      return count;
-    };
-    var activeAll = Object.keys(dailyMap).filter(function (key) { return dailyMap[key] > 0; }).length;
-    var todayTotals = {
-      billable_total_tokens: todayTokens,
-      total_tokens: todayTokens,
-      total_cost_usd: 3.31,
-      cached_input_tokens: Math.round(todayTokens * 0.82),
-      input_tokens: Math.round(todayTokens * 0.09),
-      output_tokens: Math.round(todayTokens * 0.06),
-      reasoning_output_tokens: Math.round(todayTokens * 0.03),
-      conversation_count: 128
-    };
+    var todayTotals = demoTotals(todayTokens, 3.31, 128);
     var sevenTokens = sum(7);
     var thirtyTokens = sum(30);
     var allTokens = 10770000000;
-    var sevenTotals = {
-      billable_total_tokens: sevenTokens,
-      total_tokens: sevenTokens,
-      total_cost_usd: 18.2,
-      cached_input_tokens: Math.round(sevenTokens * 0.82),
-      input_tokens: Math.round(sevenTokens * 0.09),
-      output_tokens: Math.round(sevenTokens * 0.06),
-      reasoning_output_tokens: Math.round(sevenTokens * 0.03),
-      conversation_count: 620
-    };
-    var thirtyTotals = {
-      billable_total_tokens: thirtyTokens,
-      total_tokens: thirtyTokens,
-      total_cost_usd: 98.5,
-      cached_input_tokens: Math.round(thirtyTokens * 0.82),
-      input_tokens: Math.round(thirtyTokens * 0.09),
-      output_tokens: Math.round(thirtyTokens * 0.06),
-      reasoning_output_tokens: Math.round(thirtyTokens * 0.03),
-      conversation_count: 1050
-    };
-    var allTotals = {
-      billable_total_tokens: allTokens,
-      total_tokens: allTokens,
-      total_cost_usd: 103.21,
-      cached_input_tokens: Math.round(allTokens * 0.82),
-      input_tokens: Math.round(allTokens * 0.09),
-      output_tokens: Math.round(allTokens * 0.06),
-      reasoning_output_tokens: Math.round(allTokens * 0.03),
-      conversation_count: 1180
-    };
+    var sevenTotals = demoTotals(sevenTokens, 18.2, 620);
+    var thirtyTotals = demoTotals(thirtyTokens, 98.5, 1050);
+    var allTotals = demoTotals(allTokens, 103.21, 1180);
     return {
       today: { totals: todayTotals },
       seven: { totals: sevenTotals },
@@ -1098,11 +1124,6 @@
       },
       all: { totals: allTotals },
       daily: daily,
-      activeDays: {
-        seven: active(7),
-        thirty: active(30),
-        all: activeAll
-      },
       updatedAt: new Date().toISOString(),
       costKnown: true,
       demo: true
@@ -1141,6 +1162,7 @@
     if (first) { labels[0].textContent = formatDayShort(first.day); }
     if (middle) { labels[1].textContent = formatDayShort(middle.day); }
     if (last) { labels[2].textContent = formatDayShort(last.day); }
+    hoverIndex = -1;
 
     if (!state.hasData) {
       els.linePath.setAttribute('d', 'M3 64 L297 64');
@@ -1148,11 +1170,19 @@
       els.todayDot.style.display = 'none';
       els.peak.textContent = '—';
       state.points = [];
+      state.peak = null;
       return;
     }
 
     var max = 1;
-    values.forEach(function (value) { if (value > max) { max = value; } });
+    var peakDay = null;
+    state.trend.forEach(function (day) {
+      if (day.tokens > max) { max = day.tokens; }
+      if (day.tokens > 0 && (!peakDay || day.tokens > peakDay.tokens)) {
+        peakDay = day;
+      }
+    });
+    state.peak = { value: max, day: peakDay };
     var points = values.map(function (value, index) {
       var x = 3 + (index / Math.max(1, values.length - 1)) * 294;
       var y = 64 - (value / max) * 56;
@@ -1188,7 +1218,8 @@
     ].join(' · ');
     if (state.costKnown) {
       els.cost.textContent = formatCost(state.today.cost);
-      els.cost.title = formatCostFull(state.today.cost);
+      els.cost.title = formatCost(state.today.cost, true)
+        + (state.costEstimated ? ' · ' + PS.t('costHint', '按公开参考价估算') : '');
     } else {
       els.cost.textContent = '—';
       els.cost.title = '';
@@ -1196,6 +1227,12 @@
     els.period.textContent = PS.t('todayLabel', '今日')
       + (state.today.cached > 0 ? ' · ' + PS.t('inclCache', '含缓存') : '');
     els.period.title = state.trend[state.trend.length - 1].day;
+  }
+
+  function setStat(tokensEl, subEl, data, subText) {
+    tokensEl.textContent = formatTokens(data.tokens);
+    tokensEl.title = formatTokens(data.tokens, true);
+    subEl.textContent = (state.costKnown ? formatCost(data.cost) + ' · ' : '') + subText;
   }
 
   function renderStats() {
@@ -1212,20 +1249,12 @@
     var thirty = state.thirty;
     var all = state.all;
 
-    els.sevenTokens.textContent = formatTokens(seven.tokens);
-    els.sevenTokens.title = formatTokens(seven.tokens, true);
-    els.sevenSub.textContent = (state.costKnown ? formatCost(seven.cost) + ' · ' : '')
-      + PS.t('activeDays', '{n} 活跃日', { n: seven.activeDays });
-
-    els.thirtyTokens.textContent = formatTokens(thirty.tokens);
-    els.thirtyTokens.title = formatTokens(thirty.tokens, true);
-    els.thirtySub.textContent = (state.costKnown ? formatCost(thirty.cost) + ' · ' : '')
-      + PS.t('avgPerDay', '~{value}/天', { value: formatTokens(thirty.avg) });
-
-    els.totalTokens.textContent = formatTokens(all.tokens);
-    els.totalTokens.title = formatTokens(all.tokens, true);
-    els.totalSub.textContent = (state.costKnown ? formatCost(all.cost) + ' · ' : '')
-      + PS.t('activeDays', '{n} 活跃日', { n: all.activeDays });
+    setStat(els.sevenTokens, els.sevenSub, seven,
+      PS.t('activeDays', '{n} 活跃日', { n: seven.activeDays }));
+    setStat(els.thirtyTokens, els.thirtySub, thirty,
+      PS.t('avgPerDay', '~{value}/天', { value: formatTokens(thirty.avg) }));
+    setStat(els.totalTokens, els.totalSub, all,
+      PS.t('activeDays', '{n} 活跃日', { n: all.activeDays }));
   }
 
   function renderModels() {
@@ -1274,19 +1303,11 @@
       return;
     }
     els.modelNote.hidden = false;
-    var peakValue = 0;
-    var peakDay = null;
-    state.trend.forEach(function (day) {
-      if (day.tokens > peakValue) {
-        peakValue = day.tokens;
-        peakDay = day;
-      }
-    });
-    if (peakDay) {
+    if (state.peak && state.peak.day) {
       var peak = document.createElement('span');
       peak.textContent = PS.t('peakDay', '峰值 {day} · {value}', {
-        day: formatDayShort(peakDay.day),
-        value: formatTokens(peakValue)
+        day: formatDayShort(state.peak.day.day),
+        value: formatTokens(state.peak.value)
       });
       els.modelNote.appendChild(peak);
     }
@@ -1299,14 +1320,13 @@
 
   function renderHeatmap() {
     els.heatmap.textContent = '';
-    (state.heatmap.length ? state.heatmap : []).forEach(function (week) {
+    state.heatmap.forEach(function (week) {
       var col = document.createElement('div');
       col.className = 'hm-col';
       week.forEach(function (cell) {
         var square = document.createElement('span');
-        var level = Math.max(0, Math.min(4, Math.round(num(cell.level))));
-        square.className = 'hm-cell lv-' + level + (cell.future ? ' future' : '');
-        if (cell.day && !cell.future) {
+        square.className = 'hm-cell lv-' + cell.level + (cell.future ? ' future' : '');
+        if (state.hasData && cell.day && !cell.future) {
           square.title = formatDayShort(cell.day) + ' · '
             + formatTokens(cell.tokens) + ' tokens · '
             + PS.t('avg7', '7 天均 {value}', {
@@ -1335,24 +1355,10 @@
       return;
     }
     if (!state.hasData) {
-      if (state.requestedAt && Date.now() - state.requestedAt < 6000) {
-        els.dot.className = 'dot warn';
-        els.dot.title = '';
-        els.stamp.textContent = PS.t('requested', '已请求刷新');
-        els.stamp.title = '';
-        return;
-      }
       els.dot.className = 'dot';
       els.dot.title = '';
       els.stamp.textContent = PS.t('waiting', '等待 Agent');
       els.stamp.title = PS.t('waitingHint', 'Agent 推送数据后显示');
-      return;
-    }
-    if (state.requestedAt && Date.now() - state.requestedAt < 6000) {
-      els.dot.className = 'dot warn';
-      els.dot.title = '';
-      els.stamp.textContent = PS.t('requested', '已请求刷新');
-      els.stamp.title = '';
       return;
     }
     var age = Math.max(0, Date.now() - state.updatedAt);
@@ -1387,10 +1393,8 @@
   }
 
   // ── 状态切换 ─────────────────────────────────────────────────
-  function applyData(payload, options) {
+  function commit(next, options) {
     options = options || {};
-    var next = normalize(payload);
-    if (!next) { return false; }
     state.hasData = next.hasData;
     state.trend = next.trend;
     state.today = next.today;
@@ -1403,8 +1407,20 @@
     state.demo = options.demo === true || next.demo;
     state.cached = options.cached === true;
     state.costKnown = next.costKnown;
-    state.requestedAt = 0;
-    state.updatedAt = next.updatedAt || options.savedAt || Date.now();
+    state.costEstimated = next.costEstimated === true;
+    state.updatedAt = options.updatedAt != null ? options.updatedAt : Date.now();
+    render();
+  }
+
+  function applyData(payload, options) {
+    options = options || {};
+    var next = normalize(payload);
+    if (!next) { return false; }
+    commit(next, {
+      demo: options.demo,
+      cached: options.cached,
+      updatedAt: next.updatedAt || options.savedAt || Date.now()
+    });
     if (!options.cached && !options.demo) {
       try {
         window.localStorage.setItem(CACHE_KEY, JSON.stringify({
@@ -1413,34 +1429,15 @@
         }));
       } catch (error) {}
     }
-    render();
     return true;
   }
 
   function emptyState() {
-    var end = todayKey();
-    var trend = [];
-    for (var i = 29; i >= 0; i--) { trend.push(zeroDay(shiftDay(end, -i))); }
-    state.hasData = false;
-    state.demo = false;
-    state.cached = false;
-    state.costKnown = true;
-    state.updatedAt = 0;
-    state.requestedAt = 0;
-    state.trend = trend;
-    state.today = trend[29];
-    state.seven = { tokens: 0, cost: 0, activeDays: 0, avg: 0 };
-    state.thirty = { tokens: 0, cost: 0, activeDays: 0, avg: 0 };
-    state.all = { tokens: 0, cost: 0, activeDays: 0 };
-    state.models = [];
-    state.heatmap = buildHeatmap({}, end);
-    state.activeDays = 0;
-    state.points = [];
-    render();
+    commit(normalize({}), { updatedAt: 0 });
   }
 
-  function demoState(refresh) {
-    applyData(demoPayload(refresh), { demo: true });
+  function demoState() {
+    applyData(demoPayload(), { demo: true });
   }
 
   function loadCache() {
@@ -1451,9 +1448,9 @@
       if (!cached || !cached.payload) { return false; }
       var next = normalize(cached.payload);
       if (!next || !next.hasData) { return false; }
-      applyData(cached.payload, {
+      commit(next, {
         cached: true,
-        savedAt: num(cached.savedAt) || Date.now()
+        updatedAt: next.updatedAt || num(cached.savedAt) || Date.now()
       });
       return true;
     } catch (error) {
@@ -1472,6 +1469,8 @@
     var ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
     var index = Math.max(0, Math.min(state.points.length - 1,
       Math.round(ratio * (state.points.length - 1))));
+    if (index === hoverIndex) { return; }
+    hoverIndex = index;
     var point = state.points[index];
     var day = state.trend[index];
     if (!point || !day) { return; }
@@ -1485,46 +1484,29 @@
   });
 
   els.trend.addEventListener('pointerleave', function () {
+    hoverIndex = -1;
     els.crosshair.style.opacity = '0';
     els.hoverDot.style.opacity = '0';
-    if (state.hasData) {
-      var max = 1;
-      state.trend.forEach(function (day) { if (day.tokens > max) { max = day.tokens; } });
+    if (state.hasData && state.peak) {
       els.peak.textContent = PS.t('peakLabel', '峰值 {value}', {
-        value: formatTokens(max)
+        value: formatTokens(state.peak.value)
       });
     } else {
       els.peak.textContent = '—';
     }
   });
 
-  els.refresh.addEventListener('click', function () {
-    if (!IS_APP) {
-      demoState(true);
-      return;
-    }
-    state.requestedAt = Date.now();
-    updateStamp();
-    bridge.emit('claude-panel:refresh', { at: Date.now() });
-    window.setTimeout(function () {
-      if (state.requestedAt) {
-        state.requestedAt = 0;
-        updateStamp();
-      }
-    }, 6000);
-  });
-
   bridge.on('claude-panel:data', function (payload) { applyData(payload); });
   bridge.on('claude-panel:clear', function () {
     clearCache();
-    if (IS_APP) { emptyState(); } else { demoState(false); }
+    if (IS_APP) { emptyState(); } else { demoState(); }
   });
 
   // ── 启动 ─────────────────────────────────────────────────────
   if (IS_APP) {
     if (!loadCache()) { emptyState(); }
   } else {
-    demoState(false);
+    demoState();
   }
 
   bridge.emit('claude-panel:ready', {
@@ -1548,6 +1530,7 @@
         demo: state.demo,
         cached: state.cached,
         costKnown: state.costKnown,
+        costEstimated: state.costEstimated,
         updatedAt: state.updatedAt,
         today: state.today,
         seven: state.seven,

@@ -30,7 +30,7 @@
 <title>链接轮播</title>
 <meta name="description" content="把个人主页、项目和常用链接做成一张张轮播卡片。">
 <meta name="pinshell:size" content="520x104">
-<meta name="pinshell:radius" content="0">
+<meta name="pinshell:radius" content="20">
 <meta name="pinshell:order" content="14">
 <link rel="stylesheet" href="design-tokens.css">
 <!--
@@ -60,7 +60,7 @@
     color-scheme: light dark;
     --card-bg: rgba(28, 28, 30, 0.94);
     --card-border: rgba(255, 255, 255, 0.08);
-    --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+    --card-border-hover: rgba(255, 255, 255, 0.16);
     --ink: #f5f5f7;
     --muted: rgba(245, 245, 247, 0.55);
     --accent: #6aa8ff;
@@ -77,8 +77,8 @@
     :root {
       --card-bg: rgba(255, 255, 255, 0.96);
       --card-border: rgba(0, 0, 0, 0.06);
-      --card-shadow: 0 8px 22px rgba(0, 0, 0, 0.14);
-      --ink: #1d1d1f;
+      --card-border-hover: rgba(0, 0, 0, 0.12);
+      --ink: var(--ps-ink);
       --muted: rgba(29, 29, 31, 0.55);
       --accent: #2f7ef7;
       --pill-bg: #111114;
@@ -93,30 +93,16 @@
 
   * { box-sizing: border-box; }
 
-  html, body {
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    background: transparent;
-    overflow: hidden;
-  }
-
   body {
-    font-family: var(--ps-font-text, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif);
-    -webkit-font-smoothing: antialiased;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
 
-  .wrap {
-    position: absolute;
-    inset: 4px;
-  }
-
+  /* 卡片铺满窗口：圆角由 pinshell:radius 整窗裁剪，与控制台/桌面边缘一致 */
   .card {
-    width: 100%;
-    height: 100%;
+    position: absolute;
+    inset: 0;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -124,15 +110,14 @@
     border: 1px solid var(--card-border);
     border-radius: 20px;
     background: var(--card-bg);
-    box-shadow: var(--card-shadow);
     color: var(--ink);
     cursor: pointer;
     outline: none;
-    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    transition: border-color 0.18s ease;
   }
-  .card:hover { transform: translateY(-1px); }
+  .card:hover { border-color: var(--card-border-hover); }
   .card:focus-visible {
-    box-shadow: var(--card-shadow), 0 0 0 2px var(--accent);
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
 
   .content {
@@ -214,7 +199,7 @@
     align-items: center;
     justify-content: center;
     padding: 0 12px;
-    border-radius: 999px;
+    border-radius: var(--ps-radius-pill);
     background: var(--pill-bg);
     color: var(--pill-ink);
     box-shadow: inset 0 0 0 1px var(--pill-border);
@@ -266,27 +251,24 @@
 
   @media (prefers-reduced-motion: reduce) {
     .card, .content, .dot { transition: none; }
-    .card:hover { transform: none; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="card" id="card" role="button" tabindex="0"
-       aria-label="链接轮播，点击切换下一张">
-    <div class="content" id="content">
-      <span class="avatar" id="avatar" aria-hidden="true"></span>
-      <span class="copy">
-        <span class="eyebrow" id="kicker"></span>
-        <span class="title" id="title"></span>
-        <span class="subtitle" id="subtitle"></span>
-      </span>
-      <span class="pill empty" id="pill"><span class="pill-text" id="pillText"></span></span>
-    </div>
-    <span class="rail" aria-hidden="true">
-      <span class="dots" id="dots"></span>
+<div class="card ps-dim-surface" id="card" role="button" tabindex="0"
+     aria-label="链接轮播，点击切换下一张">
+  <div class="content" id="content">
+    <span class="avatar" id="avatar" aria-hidden="true"></span>
+    <span class="copy">
+      <span class="eyebrow" id="kicker"></span>
+      <span class="title" id="title"></span>
+      <span class="subtitle" id="subtitle"></span>
     </span>
+    <span class="pill empty" id="pill"><span class="pill-text" id="pillText"></span></span>
   </div>
+  <span class="rail" aria-hidden="true">
+    <span class="dots" id="dots"></span>
+  </span>
 </div>
 
 <script src="pinshell-i18n.js"></script>
@@ -307,7 +289,7 @@
   var pillText = document.getElementById('pillText');
   var dots = document.getElementById('dots');
 
-  var zh = /^zh/i.test(PS.lang || '');
+  var zh = PS.lang === 'zh-Hans';
   var reduceMotion = !!(window.matchMedia
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -546,11 +528,7 @@
     index = Number.isFinite(start)
       ? Math.max(0, Math.min(items.length - 1, Math.round(start)))
       : 0;
-    window.clearTimeout(swapTimer);
-    card.classList.remove('swapping');
-    swapping = false;
-    apply();
-    schedule();
+    render(index, false);
     return true;
   }
 
@@ -596,10 +574,8 @@
   document.addEventListener('visibilitychange', schedule);
 
   bridge.on('carousel:items', function (data) {
-    var payload = data;
-    var raw = Array.isArray(payload) ? payload : (payload && payload.items);
-    var start = payload && !Array.isArray(payload) ? payload.index : 0;
-    setItems(raw, start);
+    var raw = Array.isArray(data) ? data : (data && data.items);
+    setItems(raw, data && !Array.isArray(data) ? data.index : 0);
   });
   bridge.on('carousel:index', function (data) {
     var value = data && typeof data === 'object' ? data.index : data;

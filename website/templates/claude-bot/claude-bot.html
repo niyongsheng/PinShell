@@ -12,7 +12,7 @@
     "zh-Hans": {
       "meta": {
         "name": "Claude 机器人",
-        "description": "会打字、思考、庆祝的 Claude 像素小机器人，接受 Agent 指令。"
+        "description": "能交互、思考、庆祝的 Claude 像素小机器人，接受 Agent 指令。"
       }
     },
     "en": {
@@ -61,7 +61,7 @@
 }
 </script>
 <title>Claude 机器人</title>
-<meta name="description" content="会打字、思考、庆祝的 Claude 像素小机器人，接受 Agent 指令。">
+<meta name="description" content="能交互、思考、庆祝的 Claude 像素小机器人，接受 Agent 指令。">
 <meta name="pinshell:size" content="200x200">
 <meta name="pinshell:radius" content="0">
 <meta name="pinshell:order" content="13">
@@ -128,9 +128,7 @@
     --stats-bg: rgba(24, 24, 27, 0.72);
     --stats-ink: rgba(255, 255, 255, 0.82);
     --stats-border: rgba(255, 255, 255, 0.10);
-    --muted-ink: rgba(255, 255, 255, 0.52);
     --clawd: #de886d;
-    --clawd-deep: #c96f55;
     --eye: #111114;
     --alert: #ff453a;
     --sparkle: #ffd93d;
@@ -138,20 +136,18 @@
     --bit-red: #f2503f;
     --bit-yellow: #ffd23d;
     --bit-green: #45b969;
-    --focus: var(--ps-primary-focus);
     --shadow: rgba(0, 0, 0, 0.30);
   }
 
   @media (prefers-color-scheme: light) {
     :root {
       --bubble-bg: #e6e5e0;
-      --bubble-ink: #1d1d1f;
+      --bubble-ink: var(--ps-ink);
       --bubble-shadow: rgba(0, 0, 0, 0.16);
       --bubble-track: rgba(29, 29, 31, 0.14);
       --stats-bg: rgba(250, 250, 252, 0.92);
       --stats-ink: rgba(29, 29, 31, 0.72);
       --stats-border: rgba(0, 0, 0, 0.08);
-      --muted-ink: rgba(29, 29, 31, 0.52);
       --shadow: rgba(0, 0, 0, 0.16);
     }
   }
@@ -174,7 +170,7 @@
     outline: none;
   }
   .stage:focus-visible {
-    outline: 2px solid var(--focus);
+    outline: 2px solid var(--ps-primary-focus);
     outline-offset: -4px;
     border-radius: 12px;
   }
@@ -503,7 +499,7 @@
   .stats:hover { color: var(--bubble-ink); border-color: rgba(222, 136, 109, 0.45); }
   .stats:active { transform: translateX(-50%) scale(0.96); }
   .stats:focus-visible {
-    outline: 2px solid var(--focus);
+    outline: 2px solid var(--ps-primary-focus);
     outline-offset: 2px;
   }
   .stats[hidden] { display: none; }
@@ -808,9 +804,9 @@
 </head>
 <body>
 <div class="stage" id="stage" role="button" tabindex="0"
-     data-mood="idle" data-online="false" data-waiting="false" data-presence="unknown"
+     data-mood="idle"
      aria-label="Claude 机器人，点我看看今天的数据" data-i18n-aria-label="robotAria"
-     title="点我看看今天的数据" data-i18n-title="tapTitle">
+     title="点我看看今天的数据">
   <div class="bubble" id="bubble" aria-live="polite">
     <div class="bubble-paper">
       <div class="bubble-text" id="bubbleText"></div>
@@ -916,12 +912,14 @@
     'jump', 'spin', 'shake', 'dance', 'wave', 'nod', 'dizzy', 'bounce', 'roll', 'sparkle',
     'juggle', 'ultrathink', 'look', 'stretch', 'yawn', 'doze', 'attention', 'wizard', 'conduct', 'overheat'
   ];
-  var TAP_ACTIONS = ANIMATIONS.slice();
   var SLEEP_AFTER_MS = 90 * 1000;
   var CHECK_SLEEP_MS = 15 * 1000;
   var AMBIENT_MIN_MS = 15 * 1000;
   var AMBIENT_JITTER_MS = 15 * 1000;
   var bridge = window.pinshell || { on: function () {}, emit: function () {} };
+  var reduceMotion = window.matchMedia
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
 
   var stage = document.getElementById('stage');
   var bubble = document.getElementById('bubble');
@@ -934,21 +932,16 @@
 
   var state = {
     mood: 'idle',
-    baseMood: 'idle',
     task: null,
     stats: null,
     online: false,
     waiting: false,
     sleeping: false,
     hovering: false,
-    presenceKnown: false,
     lastEventAt: Date.now(),
     tapCount: 0,
     tapActionIndex: 0,
-    quipIndex: 0,
-    bubbleVisible: false,
-    bubbleMode: 'text',
-    version: VERSION
+    quipIndex: 0
   };
 
   var moodTimer = 0;
@@ -958,6 +951,8 @@
   var ambientTimer = 0;
 
   // ── 文本与格式化 ─────────────────────────────────────────────
+  var numberFormatter = new Intl.NumberFormat(PS.locale || 'en');
+
   function num(value) {
     var n = typeof value === 'string' ? parseFloat(value) : Number(value);
     return Number.isFinite(n) ? n : 0;
@@ -968,13 +963,12 @@
   function formatTokens(value, full) {
     var n = Math.max(0, num(value));
     if (full) {
-      return new Intl.NumberFormat(PS.locale || 'en').format(Math.round(n));
+      return numberFormatter.format(Math.round(n));
     }
-    var zh = /^zh/i.test(PS.locale || '');
-    if (zh) {
+    if (PS.lang === 'zh-Hans') {
       if (n >= 1e8) { return trimZero((n / 1e8).toFixed(2)) + '亿'; }
       if (n >= 1e4) { return trimZero((n / 1e4).toFixed(1)) + '万'; }
-      return new Intl.NumberFormat(PS.locale || 'zh-Hans').format(Math.round(n));
+      return numberFormatter.format(Math.round(n));
     }
     if (n >= 1e9) { return trimZero((n / 1e9).toFixed(2)) + 'B'; }
     if (n >= 1e6) { return trimZero((n / 1e6).toFixed(1)) + 'M'; }
@@ -1037,7 +1031,7 @@
       if (!stage.classList.contains('ultrathink') && !stage.classList.contains('juggle')) {
         showThinkingBubble();
       }
-    } else if (mood !== 'thinking' && state.bubbleMode === 'dots') {
+    } else if (mood !== 'thinking' && bubble.classList.contains('dots')) {
       hideBubble();
     }
     updateTitle();
@@ -1047,7 +1041,6 @@
     if (MOODS.indexOf(mood) < 0) { return; }
     window.clearTimeout(moodTimer);
     applyMood(mood);
-    state.baseMood = defaultMood();
     var hold = Number(holdMs);
     if (hold > 0 && mood !== 'sleeping') {
       moodTimer = window.setTimeout(function () {
@@ -1060,7 +1053,8 @@
     var wasSleeping = state.sleeping;
     state.lastEventAt = Date.now();
     if (wasSleeping) {
-      applyMood(defaultMood() === 'sleeping' ? 'idle' : defaultMood());
+      var next = defaultMood();
+      applyMood(next === 'sleeping' ? 'idle' : next);
       bridge.emit('bot:wake', { at: Date.now() });
       if (withLine) {
         var lines = PS.list('wakeLines', ['我醒着', '刚才在想事情', '继续吧']);
@@ -1084,29 +1078,32 @@
     stage.title = title + ' · ' + PS.t('tapTitle', '点我看看今天的数据');
   }
 
-  function applyPresence(data) {
-    if (!data || typeof data !== 'object') { return; }
-    state.presenceKnown = true;
-    state.online = data.online === true;
-    state.waiting = data.waiting === true;
-    stage.dataset.presence = 'known';
-    stage.dataset.online = state.online ? 'true' : 'false';
-    stage.dataset.waiting = state.waiting ? 'true' : 'false';
+  function setPresence(online, waiting) {
+    state.online = online;
+    state.waiting = waiting;
     updateTitle();
   }
 
+  function applyPresence(data) {
+    if (!data || typeof data !== 'object') { return; }
+    setPresence(data.online === true, data.waiting === true);
+  }
+
   // ── 气泡 ─────────────────────────────────────────────────────
+  function clearProgress() {
+    progressWrap.hidden = true;
+    progressFill.style.width = '0%';
+  }
+
   function showBubble(text, options) {
     options = options || {};
     var value = truncate(text, 96);
     if (!value) { hideBubble(); return; }
     state.lastEventAt = Date.now();
-    state.bubbleMode = 'text';
     bubbleText.textContent = value;
     bubbleDots.hidden = true;
     bubble.classList.remove('dots');
     bubble.classList.add('visible');
-    state.bubbleVisible = true;
     window.clearTimeout(bubbleTimer);
 
     if (options.progress != null && Number.isFinite(Number(options.progress))) {
@@ -1114,8 +1111,7 @@
       progressWrap.hidden = false;
       progressFill.style.width = Math.round(progress * 100) + '%';
     } else {
-      progressWrap.hidden = true;
-      progressFill.style.width = '0%';
+      clearProgress();
     }
 
     var duration = options.duration;
@@ -1130,28 +1126,23 @@
   function showThinkingBubble() {
     window.clearTimeout(bubbleTimer);
     state.lastEventAt = Date.now();
-    state.bubbleMode = 'dots';
     bubbleText.textContent = '';
     bubbleDots.hidden = false;
-    progressWrap.hidden = true;
-    progressFill.style.width = '0%';
+    clearProgress();
     bubble.classList.add('visible', 'dots');
-    state.bubbleVisible = true;
   }
 
   function hideBubble() {
     window.clearTimeout(bubbleTimer);
     bubble.classList.remove('visible', 'dots');
     bubbleDots.hidden = true;
-    state.bubbleVisible = false;
-    state.bubbleMode = 'text';
-    progressWrap.hidden = true;
-    progressFill.style.width = '0%';
+    clearProgress();
   }
 
   // 表演结束后如果还在思考，把蓝色像素点气泡接回来
   function syncThinkingBubble() {
-    if (state.mood !== 'thinking' || state.task || state.bubbleVisible) { return; }
+    if (state.mood !== 'thinking' || state.task
+        || bubble.classList.contains('visible')) { return; }
     if (stage.classList.contains('ultrathink') || stage.classList.contains('juggle')) { return; }
     showThinkingBubble();
   }
@@ -1300,12 +1291,7 @@
   function handleHello(data) {
     data = data || {};
     wake(false);
-    state.presenceKnown = true;
-    state.online = true;
-    stage.dataset.presence = 'known';
-    stage.dataset.online = 'true';
-    stage.dataset.waiting = state.waiting ? 'true' : 'false';
-    updateTitle();
+    setPresence(true, state.waiting);
     playOneShot('wave');
     setMood('happy', 2000);
     var name = truncate(data.name, 16);
@@ -1336,7 +1322,7 @@
     if (taskLabel) {
       window.setTimeout(function () {
         if (state.task && state.task.status === 'running' && state.task.label === taskLabel) {
-          showBubble(taskLabel, { duration: 0, progress: state.task.progress });
+          showTaskBubble();
         }
       }, wait + 120);
     }
@@ -1369,6 +1355,17 @@
     showBubble(truncate(data.text, 80) || PS.t('taskWaiting', '需要你确认'), { duration: 0 });
   }
 
+  function showTaskBubble() {
+    if (!state.task) { return; }
+    var text = state.task.label
+      || (state.task.status === 'waiting' ? PS.t('taskWaiting', '需要你确认') : '');
+    if (text) {
+      showBubble(text, { duration: 0, progress: state.task.progress });
+    } else {
+      hideBubble();
+    }
+  }
+
   function handleTask(data) {
     data = data || {};
     wake(false);
@@ -1397,12 +1394,7 @@
     };
     setMood(status === 'waiting' ? 'waiting' : 'working', 0);
     if (status === 'waiting') { playOneShot('attention'); }
-    var taskText = label || (status === 'waiting' ? PS.t('taskWaiting', '需要你确认') : '');
-    if (taskText) {
-      showBubble(taskText, { duration: 0, progress: state.task.progress });
-    } else {
-      hideBubble();
-    }
+    showTaskBubble();
   }
 
   function handleAnimate(data) {
@@ -1432,8 +1424,6 @@
   function handleReset() {
     state.task = null;
     hideBubble();
-    window.clearTimeout(moodTimer);
-    state.sleeping = false;
     setMood('idle', 0);
     state.lastEventAt = Date.now();
   }
@@ -1447,7 +1437,8 @@
   }
 
   function checkSleep() {
-    if (document.hidden || state.sleeping || state.task || state.bubbleVisible) { return; }
+    if (document.hidden || state.sleeping || state.task
+        || bubble.classList.contains('visible')) { return; }
     if (isBusyAnimation()) { return; }
     if (Date.now() - state.lastEventAt >= SLEEP_AFTER_MS) {
       fallAsleep();
@@ -1458,7 +1449,7 @@
     state.tapCount += 1;
     wake(true);
     window.clearTimeout(ambientTimer);
-    var action = TAP_ACTIONS[state.tapActionIndex++ % TAP_ACTIONS.length];
+    var action = ANIMATIONS[state.tapActionIndex++ % ANIMATIONS.length];
     playOneShot(action);
     var silent = action === 'juggle' || action === 'ultrathink' || action === 'overheat' || action === 'doze';
     if (!silent) { showBubble(nextQuip(), { duration: 3600 }); }
@@ -1491,12 +1482,13 @@
   }
 
   function motionReduced() {
-    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    return !!(reduceMotion && reduceMotion.matches);
   }
 
   function maybeAmbient() {
     if (document.hidden || state.mood !== 'idle' || state.sleeping || state.task) { return; }
-    if (state.waiting || state.hovering || state.bubbleVisible || isBusyAnimation()) { return; }
+    if (state.waiting || state.hovering
+        || bubble.classList.contains('visible') || isBusyAnimation()) { return; }
     if (motionReduced()) { return; }
     playOneShot(ambientAction());
   }
@@ -1573,25 +1565,20 @@
     stage.style.setProperty('--lean-x', (norm * 0.28).toFixed(3) + 'px');
     stage.style.setProperty('--glance-x', (norm * 0.5).toFixed(3) + 'px');
   });
-  stage.addEventListener('mouseleave', function () {
+  function stopHover() {
     state.hovering = false;
     stage.style.setProperty('--lean-x', '0px');
     stage.style.setProperty('--glance-x', '0px');
-  });
+  }
 
-  statsBtn.addEventListener('click', function (event) {
-    event.stopPropagation();
-    tap('stats');
-  });
+  stage.addEventListener('mouseleave', stopHover);
+
+  statsBtn.addEventListener('click', function () { tap('stats'); });
 
   document.addEventListener('visibilitychange', function () {
     document.documentElement.classList.toggle('page-hidden', document.hidden);
     if (!document.hidden) { state.lastEventAt = Date.now(); }
-    if (document.hidden) {
-      state.hovering = false;
-      stage.style.setProperty('--lean-x', '0px');
-      stage.style.setProperty('--glance-x', '0px');
-    }
+    else { stopHover(); }
   });
 
   // ── 启动 ─────────────────────────────────────────────────────
