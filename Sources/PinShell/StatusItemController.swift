@@ -425,8 +425,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         alert.accessoryView = UpdateAlertContent.make(markdown: notes.isEmpty ? fallback : notes)
         alert.addButton(withTitle: NSLocalizedString("update.download", comment: ""))
         alert.addButton(withTitle: NSLocalizedString("update.later", comment: ""))
-        alert.addButton(withTitle: NSLocalizedString("update.skip", comment: ""))
+        // NSAlert 会把第三个按钮折成竖排；改用勾选框，两个按钮保持横向。
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = NSLocalizedString("update.skip", comment: "")
         let response = alert.runAppModal()
+        let skipsVersion = alert.suppressionButton?.state == .on
         if response == .alertFirstButtonReturn {
             if release.pkgAsset != nil {
                 startInstall(release)
@@ -436,8 +439,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                                  message: NSLocalizedString("update.packageUnavailable", comment: ""))
                 NSWorkspace.shared.open(release.htmlURL ?? UpdateChecker.releasesPageURL)
             }
-        } else if response == .alertThirdButtonReturn {
-            AppState.skippedVersion = release.versionLabel   // 该版本不再提醒
+        } else if response == .alertSecondButtonReturn, skipsVersion {
+            AppState.skippedVersion = release.versionLabel   // 勾选后点「稍后提醒」= 该版本不再提醒
         }
     }
 
