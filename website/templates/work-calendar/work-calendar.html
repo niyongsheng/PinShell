@@ -1940,10 +1940,34 @@
     render();
   }
 
-  setInterval(syncToday, 30 * 1000);
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) syncToday();
+  var todayTimer = null;
+  var todayPaused = false;
+
+  function scheduleToday() {
+    clearInterval(todayTimer);
+    todayTimer = null;
+    if (!todayPaused) todayTimer = setInterval(syncToday, 30 * 1000);
+  }
+
+  function setTodayActive(active) {
+    todayPaused = !active;
+    if (active) {
+      syncToday();
+      scheduleToday();
+    } else {
+      clearInterval(todayTimer);
+      todayTimer = null;
+    }
+  }
+
+  bridge.onLoad?.(function (data) {
+    setTodayActive(!data || data.visible !== false);
   });
+  bridge.onShow?.(function () { setTodayActive(true); });
+  bridge.onHide?.(function () { setTodayActive(false); });
+  bridge.onUnload?.(function () { setTodayActive(false); });
+
+  scheduleToday();
 
   /* ================= 启动 ================= */
   renderWeekdays();

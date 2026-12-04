@@ -227,9 +227,39 @@ bridge.on('bilibili:stats', data => {
   }
 });
 
+let timer = null;
+let paused = false;
+
+function schedule() {
+  clearInterval(timer);
+  timer = null;
+  if (!paused) timer = setInterval(fetchFollowers, CONFIG.refreshMs);
+}
+
+function setActive(active) {
+  if (active) {
+    if (!paused) {
+      schedule();
+      return;
+    }
+    paused = false;
+    fetchFollowers();
+    schedule();
+  } else {
+    paused = true;
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+bridge.onLoad?.(data => setActive(!data || data.visible !== false));
+bridge.onShow?.(() => setActive(true));
+bridge.onHide?.(() => setActive(false));
+bridge.onUnload?.(() => setActive(false));
+
 render();
 fetchFollowers();
-setInterval(fetchFollowers, CONFIG.refreshMs);
+schedule();
 </script>
 </body>
 </html>

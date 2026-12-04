@@ -188,8 +188,33 @@ function update() {
     idx++;
   }, 200);   // 半程淡出后换内容，衔接淡入
 }
+let timer = null;
+let paused = false;
+
+function schedule() {
+  clearInterval(timer);
+  timer = null;
+  if (!paused) timer = setInterval(update, 5000);   // 5 秒轮播
+}
+
+function setActive(active) {
+  paused = !active;
+  if (paused) {
+    clearInterval(timer);
+    timer = null;
+  } else {
+    schedule();
+  }
+}
+
+const bridge = window.pinshell || {};
+bridge.onLoad?.(data => setActive(!data || data.visible !== false));
+bridge.onShow?.(() => setActive(true));
+bridge.onHide?.(() => setActive(false));
+bridge.onUnload?.(() => setActive(false));
+
 update();
-setInterval(update, 5000);   // 5 秒轮播（间隔长一点，观感更从容）
+schedule();
 </script>
 </body>
 </html>

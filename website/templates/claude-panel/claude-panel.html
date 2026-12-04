@@ -1517,9 +1517,31 @@
     needsData: true
   });
 
-  window.setInterval(function () {
-    if (!document.hidden) { updateStamp(); }
-  }, 30000);
+  var stampTimer = null;
+
+  function scheduleStamp() {
+    clearInterval(stampTimer);
+    stampTimer = setInterval(updateStamp, 30000);
+  }
+
+  function setStampActive(active) {
+    if (active) {
+      updateStamp();
+      scheduleStamp();
+    } else {
+      clearInterval(stampTimer);
+      stampTimer = null;
+    }
+  }
+
+  bridge.onLoad?.(function (data) {
+    setStampActive(!data || data.visible !== false);
+  });
+  bridge.onShow?.(function () { setStampActive(true); });
+  bridge.onHide?.(function () { setStampActive(false); });
+  bridge.onUnload?.(function () { setStampActive(false); });
+
+  scheduleStamp();
 
   // 调试/验收用：window.ClaudePanel.state()
   window.ClaudePanel = window.TokenUsage = {

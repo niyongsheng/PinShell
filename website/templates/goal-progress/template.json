@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "goal-progress",
-  "version": "1.1.0",
-  "releaseDate": "2026-11-24",
+  "version": "1.2.0",
+  "releaseDate": "2026-12-04",
   "minAppVersion": "1.4.0",
   "category": "productivity",
   "tags": [
@@ -45,6 +45,13 @@
       "notes": {
         "zh-Hans": "支持浅色与深色外观自适应。",
         "en": "Adds light and dark appearance support."
+      }
+    },
+    "1.2.0": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "适配模板生命周期钩子：卡片隐藏时暂停轮询，显示时立即刷新并恢复。",
+        "en": "Uses template lifecycle hooks to pause polling while hidden and refresh immediately when shown."
       }
     }
   }

@@ -523,7 +523,8 @@
     timer: null,
     sparkTimer: null,
     hintTimer: null,
-    fitFrame: 0
+    fitFrame: 0,
+    paused: false
   };
 
   const numberFormat = new Intl.NumberFormat('zh-CN', {
@@ -662,6 +663,7 @@
 
   async function fetchQuotes() {
     if (state.loading) return;
+    if (state.paused) return;
     if (!window.pinshell || typeof pinshell.fetch !== 'function') {
       showError('PinShell 网络桥不可用');
       scheduleNext();
@@ -707,6 +709,7 @@
 
   async function fetchSparks(force) {
     if (state.sparksLoading) return;
+    if (state.paused) return;
     if (!window.pinshell || typeof pinshell.fetch !== 'function') return;
     if (!force && state.sparksUpdatedAt
         && Date.now() - state.sparksUpdatedAt < 15000) return;
@@ -720,6 +723,7 @@
     let updated = false;
 
     for (let i = 0; i < items.length; i += 1) {
+      if (state.paused) break;
       const entry = items[i];
       try {
         const raw = await withTimeout(
@@ -774,6 +778,8 @@
 
   function scheduleNext() {
     clearTimeout(state.timer);
+    state.timer = null;
+    if (state.paused) return;
     const status = marketStatus();
     const base = status.live ? CONFIG.refreshTradingMs : CONFIG.refreshIdleMs;
     const backoff = state.failures >= 3 ? 3 : 1;
@@ -782,9 +788,31 @@
 
   function scheduleSparks() {
     clearTimeout(state.sparkTimer);
+    state.sparkTimer = null;
+    if (state.paused) return;
     const base = marketStatus().live ? CONFIG.sparkTradingMs : CONFIG.sparkIdleMs;
     const wait = state.sparksUpdatedAt ? base : 30000;
     state.sparkTimer = setTimeout(function () { fetchSparks(false); }, wait);
+  }
+
+  function pauseBoard() {
+    state.paused = true;
+    clearTimeout(state.timer);
+    clearTimeout(state.sparkTimer);
+    state.timer = null;
+    state.sparkTimer = null;
+  }
+
+  function resumeBoard() {
+    if (!state.paused) return;
+    state.paused = false;
+    fetchQuotes();
+    fetchSparks(false);
+  }
+
+  function setBoardActive(active) {
+    if (active) resumeBoard();
+    else pauseBoard();
   }
 
   // ---------- 缓存 ----------
@@ -1295,11 +1323,13 @@
     }
   });
 
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) return;
-    if (!state.loading) fetchQuotes();
-    fetchSparks(false);
+  const bridge = window.pinshell || {};
+  bridge.onLoad?.(function (data) {
+    setBoardActive(!data || data.visible !== false);
   });
+  bridge.onShow?.(function () { setBoardActive(true); });
+  bridge.onHide?.(function () { setBoardActive(false); });
+  bridge.onUnload?.(pauseBoard);
 
   // ---------- 启动 ----------
 

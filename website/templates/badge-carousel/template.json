@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "badge-carousel",
-  "version": "1.1.0",
-  "releaseDate": "2026-11-24",
+  "version": "1.2.0",
+  "releaseDate": "2026-12-04",
   "minAppVersion": "1.4.0",
   "category": "social",
   "tags": [
@@ -45,6 +45,13 @@
       "notes": {
         "zh-Hans": "支持浅色与深色外观自适应。",
         "en": "Adds light and dark appearance support."
+      }
+    },
+    "1.2.0": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "适配模板生命周期钩子：卡片隐藏时暂停轮播，显示时恢复。",
+        "en": "Uses template lifecycle hooks to pause rotation while hidden and resume when shown."
       }
     }
   }
