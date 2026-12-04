@@ -179,6 +179,7 @@ PinShell 会在页面加载前应用这些窗口属性（尺寸、位置、穿�
 | `pinshell:opacity` | `0`–`1` | 可选窗口透明度。以文字为主的面板请保持接近 `1`。 |
 | `pinshell:radius` | 像素 | 可选窗口圆角。应与页面内部表面的圆角一致。 |
 | `pinshell:order` | 整数 ≥ 0 | 可选模板库排序键；在整个模板库中唯一。 |
+| `pinshell:provider` | `system-stats`，或逗号分隔的名称 | 可选的 App 原生数据 provider。只有 App 已注册的名称会运行；卡片隐藏时自动暂停。未知名称会被忽略。 |
 
 ### 4.3 多语言
 
@@ -297,9 +298,43 @@ const bridge = window.pinshell || { emit() {}, on() {}, log() {} };
 | `bridge.getState()` / `setState(state)` / `patchState(patch)` | 页面 ↔ App | 共享面板状态。`patchState` 使用 RFC 7386 merge-patch。 |
 | `bridge.log(...args)` | 页面 → Agent | 转发一行诊断日志。 |
 | `bridge.fetch(url, { headers })` | 页面 → 网络 | 通过原生壳发起的 HTTPS GET。 |
+| `bridge.onLoad/onShow/onHide/onResize/onUnload(callback)` | App → 页面 | 生命周期钩子，见 6.1。 |
+| `bridge.onLifecycle(name, callback)` | App → 页面 | 订阅原始的 `lifecycle:<name>` 事件。 |
 
 此外还可以读取：`bridge.version`、`bridge.session`、`bridge.language`、`bridge.languages`、
-`bridge.templateLanguage`。
+`bridge.providers`（模板声明的原生能力）、`bridge.templateLanguage`。
+
+### 6.1 生命周期钩子
+
+PinShell 会在模板挂载期间向页面发送 App → 页面生命周期事件：
+
+| 钩子 | 事件 | 触发时机 |
+| --- | --- | --- |
+| `bridge.onLoad(cb)` | `lifecycle:load` | 页面加载完成。 |
+| `bridge.onShow(cb)` | `lifecycle:show` | 窗口变为可见。 |
+| `bridge.onHide(cb)` | `lifecycle:hide` | 窗口被隐藏（菜单栏弹出收起或桌面窗口隐藏）。 |
+| `bridge.onResize(cb)` | `lifecycle:resize` | 窗口尺寸稳定后（防抖）。 |
+| `bridge.onUnload(cb)` | `lifecycle:unload` | 模板被替换或重载之前；尽力而为。 |
+
+事件负载：`{ file, session, width, height, visible, displayMode }`。钩子是可选的，官网预览中没有
+`window.pinshell`，请先做保护。暂停定时器或动画时，优先使用这些钩子而不是轮询
+`document.hidden`。
+
+### 6.2 原生 provider
+
+模板可以声明需要 App 提供的原生数据源，而不执行任何 shell 命令：
+
+```html
+<meta name="pinshell:provider" content="system-stats">
+```
+
+provider 名称使用小写、逗号分隔。只有 App 已注册的名称会运行，未知名称会被忽略。provider
+在页面加载完成且窗口可见时启动，在隐藏、重载或关闭时停止。`system-stats` 每 2 秒推送一次
+`system:stats`，包含 CPU、内存、磁盘、网络、顶部进程和电池（与系统状态模板协议一致）。
+GPU、温度、风扇和磁盘读写暂未提供原生采集。
+
+这是能力声明，不是任意脚本钩子：模板 HTML 永远不能执行原生代码或 shell 命令。Agent 仍可
+通过 `pinshell_emit` 推送相同事件。
 
 约定：
 

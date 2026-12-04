@@ -114,9 +114,12 @@ Window metadata (applied before load, re-applied on show/reload):
 <meta name="pinshell:opacity" content="0.85">
 <meta name="pinshell:radius" content="18">
 <meta name="pinshell:order" content="10">
+<meta name="pinshell:provider" content="system-stats">
 ```
 
 Position accepts `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right`, or `x,y`. CLI flags override metadata for the session. `pinshell:order` is not a window property; it only controls the template library sort order.
+
+Templates can declare app-native data providers with `pinshell:provider` (currently `system-stats`, which streams CPU, memory, disk, network, process, and battery stats while the panel is visible) and subscribe to lifecycle hooks with `pinshell.onLoad/onShow/onHide/onResize/onUnload`. Providers never execute scripts; unknown names are ignored. The website preview has no lifecycle hooks, so guard `window.pinshell` when the template also runs there.
 
 Templates live in PinShell's templates folder, where `design-tokens.css` and `pinshell-i18n.js` are seeded by the app. Reuse those shared tokens for the design system.
 

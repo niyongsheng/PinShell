@@ -157,9 +157,10 @@ Put these in `<head>`:
 <meta name="pinshell:passthrough" content="false">
 <meta name="pinshell:opacity" content="0.92">
 <meta name="pinshell:radius" content="18">
+<meta name="pinshell:provider" content="system-stats">
 ```
 
-`position` accepts `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right`, or `x,y`. CLI flags on `show` override metadata for that session. Use `--passthrough on` only for purely decorative panels.
+`position` accepts `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right`, or `x,y`. CLI flags on `show` override metadata for that session. Use `--passthrough on` only for purely decorative panels. `pinshell:provider` opts into an app-registered native data source (`system-stats` is currently the only one); it runs only while the card is visible and never executes shell commands.
 
 ### Page bridge
 
@@ -172,6 +173,8 @@ Put these in `<head>`:
 - `setSize(w, h)`, `setPosition(...)`, `setPassthrough(bool)`, `setOpacity(0...1)`, `setRadius(px)` — update the window.
 - `log(...)` — forward text to the agent as a log event.
 - `fetch(url, options)` — HTTPS-only GET, 15 s timeout, 2 MB cap.
+- `onLoad/onShow/onHide/onResize/onUnload(callback)` — app lifecycle hooks (`lifecycle:load`, `lifecycle:show`, `lifecycle:hide`, `lifecycle:resize`, `lifecycle:unload`). `onLifecycle(name, callback)` subscribes to a raw lifecycle event.
+- `providers` — array of native providers declared by the template (`system-stats`, …). Provider events are push-only; guard the page bridge on the website preview.
 
 Page-to-agent events carry `{ event, seq, ts, session, type, name, data }`. `type` is the prefix before the first colon (`ui`, `state`, `lifecycle`, `log`, or a template namespace). Events without a prefix are treated as `ui`.
 
@@ -226,7 +229,7 @@ PinShell emit agent:message '{"text":"Canceled. Cleaning up…"}'
 Useful event names:
 
 - `ui:ready`, `ui:input`, `ui:submit`, `ui:cancel` — UI lifecycle.
-- `lifecycle:loaded`, `lifecycle:error` — page load results.
+- `lifecycle:loaded`, `lifecycle:error` — page load results (agent-visible). App → page hooks are separate: `pinshell.onLoad/onShow/onHide/onResize/onUnload`.
 - `state:snapshot`, `state:delta` — shared state changes.
 - `log` — page logs.
 - Template namespaces such as `pet:*`, `todo-list:*`, `pomodoro:*` when reusing a template.

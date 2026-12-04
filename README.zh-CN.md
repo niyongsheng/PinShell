@@ -114,9 +114,12 @@ PinShell mcp
 <meta name="pinshell:opacity" content="0.85">
 <meta name="pinshell:radius" content="18">
 <meta name="pinshell:order" content="10">
+<meta name="pinshell:provider" content="system-stats">
 ```
 
 `position` 支持 `top-left`、`top`、`top-right`、`left`、`center`、`right`、`bottom-left`、`bottom`、`bottom-right`，或 `x,y`。CLI 参数会在当前会话中覆盖元数据。`pinshell:order` 不是窗口属性，只用于模板库排序。
+
+模板可以用 `pinshell:provider` 声明 App 原生数据源（目前支持 `system-stats`，在面板可见时推送 CPU、内存、磁盘、网络、进程和电池数据），也可以用 `pinshell.onLoad/onShow/onHide/onResize/onUnload` 订阅生命周期钩子。provider 不会执行脚本，未知名称会被忽略。官网预览中没有生命周期钩子，需要同时兼容预览时请先判断 `window.pinshell`。
 
 模板位于 PinShell 的模板文件夹，App 会把 `design-tokens.css` 与 `pinshell-i18n.js` 播种到那里。可复用这些共享设计系统。
 

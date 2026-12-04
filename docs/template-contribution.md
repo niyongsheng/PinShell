@@ -185,6 +185,7 @@ page loads and re-applies them on show or reload. CLI flags may override them fo
 | `pinshell:opacity` | `0`–`1` | Optional window opacity. Keep it at or near `1` for text-heavy panels. |
 | `pinshell:radius` | pixels | Optional window corner radius. Match the surface radius inside the page. |
 | `pinshell:order` | integer ≥ 0 | Optional library sort key; unique across the library. |
+| `pinshell:provider` | `system-stats`, or comma-separated names | Optional native data providers. Only names registered by the app run; they pause when the card is hidden. Unknown names are ignored. |
 
 ### 4.3 Internationalization
 
@@ -309,9 +310,45 @@ const bridge = window.pinshell || { emit() {}, on() {}, log() {} };
 | `bridge.getState()` / `setState(state)` / `patchState(patch)` | page ↔ app | Shared panel state. `patchState` applies RFC 7386 merge-patch. |
 | `bridge.log(...args)` | page → agent | Forward a diagnostic line. |
 | `bridge.fetch(url, { headers })` | page → network | HTTPS-only GET through the native shell. |
+| `bridge.onLoad/onShow/onHide/onResize/onUnload(callback)` | app → page | Lifecycle hooks, see 6.1. |
+| `bridge.onLifecycle(name, callback)` | app → page | Subscribe to a raw `lifecycle:<name>` event. |
 
 Also available: `bridge.version`, `bridge.session`, `bridge.language`,
-`bridge.languages`, and `bridge.templateLanguage`.
+`bridge.languages`, `bridge.providers` (native capabilities declared by the template), and
+`bridge.templateLanguage`.
+
+### 6.1 Lifecycle hooks
+
+PinShell emits app → page lifecycle events while a template is mounted:
+
+| Hook | Event | When |
+| --- | --- | --- |
+| `bridge.onLoad(cb)` | `lifecycle:load` | The page finished loading. |
+| `bridge.onShow(cb)` | `lifecycle:show` | The window became visible. |
+| `bridge.onHide(cb)` | `lifecycle:hide` | The window was hidden (menu-bar popover dismissed or desktop window hidden). |
+| `bridge.onResize(cb)` | `lifecycle:resize` | The window size settled (debounced). |
+| `bridge.onUnload(cb)` | `lifecycle:unload` | Before the template is replaced or reloaded; best effort. |
+
+Payload: `{ file, session, width, height, visible, displayMode }`. Hooks are optional and absent on the
+website preview, so guard `window.pinshell`. Prefer these over polling `document.hidden` for
+pausing timers or animations.
+
+### 6.2 Native providers
+
+A template can request a native data source without executing shell commands:
+
+```html
+<meta name="pinshell:provider" content="system-stats">
+```
+
+Providers are lower-case, comma-separated names. Only names registered by the app run; unknown
+names are ignored. A provider starts when the page is loaded and the window is visible, and stops
+on hide, reload, or close. `system-stats` pushes `system:stats` every 2 seconds with CPU, memory,
+disk, network, top processes, and battery (same schema as the system-monitor template). GPU,
+temperature, fan, and disk I/O are not available natively yet.
+
+This is a capability declaration, not an arbitrary hook: template HTML never executes native code
+or shell commands. Agents can still push the same events with `pinshell_emit`.
 
 Conventions:
 
