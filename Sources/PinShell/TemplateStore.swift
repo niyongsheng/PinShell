@@ -14,6 +14,8 @@ struct TemplateItem: Equatable {
     let order: Int
     /// 当前展示/编辑的语言（i18n block 选中项）。
     let language: String?
+    /// 模板声明的 App 原生 provider。
+    let providers: [String]
 
     var frameSize: NSSize { NSSize(width: size.width, height: size.height) }
 }
@@ -146,7 +148,8 @@ enum TemplateStore {
                 size: size,
                 spec: spec,
                 order: metadata.order ?? Int.max,
-                language: metadata.resolvedLanguage
+                language: metadata.resolvedLanguage,
+                providers: metadata.providers
             ))
         }
 

@@ -244,7 +244,7 @@ struct MCPToolSet {
         ),
         MCPTool(
             name: "pinshell_emit",
-            description: "Dispatch a pinshell:event CustomEvent to the current page. HTML can subscribe with pinshell.on(name, callback).",
+            description: "Dispatch a pinshell:event CustomEvent to the current page. HTML can subscribe with pinshell.on(name, callback). Check pinshell_templates for native providers before pushing duplicate data.",
             properties: [
                 "event": ["type": "string"],
                 "data": ["description": "Any JSON value delivered as event.detail.data."]
@@ -265,13 +265,13 @@ struct MCPToolSet {
         ),
         MCPTool(
             name: "pinshell_status",
-            description: "Return the current overlay status (file, frame, passthrough, opacity, radius, watch state).",
+            description: "Return the current overlay status (file, frame, visible, pageLoaded, displayMode, providers, providerActive, passthrough, opacity, radius, watch state).",
             properties: [:],
             required: []
         ),
         MCPTool(
             name: "pinshell_templates",
-            description: "List installed templates with title, subtitle, size and path.",
+            description: "List installed templates with title, subtitle, size, path, and declared native providers.",
             properties: [:],
             required: []
         ),
@@ -487,7 +487,8 @@ struct MCPToolSet {
             object["template"] = .object([
                 "file": match["file"] ?? .null,
                 "name": match["name"] ?? .null,
-                "path": .string(path)
+                "path": .string(path),
+                "providers": match["providers"] ?? .array([])
             ])
             return ControlWire.jsonText(.object(object))
 

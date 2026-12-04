@@ -117,6 +117,9 @@ public enum MCPPromptCatalog {
       <meta name="pinshell:radius" content="18">
       <meta name="pinshell:order" content="10">
     Position accepts top-left|top|top-right|left|center|right|bottom-left|bottom|bottom-right, or "x,y".
+    Add <meta name="pinshell:provider" content="system-stats"> to receive the app's built-in
+    system:stats while visible (no external script). App -> page hooks: pinshell.onShow/onHide/
+    onResize/onLoad/onUnload. Providers are opt-in capabilities, not arbitrary shell hooks.
     Order is the template library sort key; lower values sort first.
 
     Localization (for templates worth keeping):
@@ -187,7 +190,8 @@ public enum MCPPromptCatalog {
     """
     Library templates (list installed ones with pinshell_templates; prefer reusing one over new HTML):
       badge-carousel, goal-progress (in: bilibili:stats), decision-maker,
-      todo-list (out: todo-list:changed), system-monitor (in: system:stats),
+      todo-list (out: todo-list:changed), system-monitor (in: system:stats; declares the
+      native system-stats provider, which auto-pushes while the card is visible),
       desktop-pet (pet:* both ways),
       pomodoro (in: pomodoro:command; out: pomodoro:changed/complete/skip),
       ai-radio, gomoku, stock-board.
@@ -208,12 +212,14 @@ public enum MCPPromptCatalog {
         progress, status, comparisons, choices, confirmations, alerts — show a compact panel \
         without asking first; prefer buttons + pinshell_await_event over typed questions. \
         Keep panels small, close them when done, and never repeat what chat already says. \
-        Call pinshell_templates first and reuse an installed template when it fits; read its \
-        protocol comment before pushing events. pinshell_html renders HTML in an isolated \
+        Call pinshell_templates first and reuse an installed template when it fits; its providers \
+        field lists native data sources (e.g. system-stats), so avoid pushing duplicate fields. \
+        Read its protocol comment before pushing events; app -> page lifecycle hooks are \
+        pinshell.onLoad/onShow/onHide/onResize/onUnload. pinshell_html renders HTML in an isolated \
         agent folder (inline its assets); pinshell_eval updates the live DOM; pinshell_emit and \
         pinshell_await_event / pinshell_poll_events exchange events (cursor + type/name filters); \
         pinshell_state reads the panel's shared state. \
-        Window hints: <meta name="pinshell:size|position|passthrough|opacity|radius|order">. \
+        Window hints: <meta name="pinshell:size|position|passthrough|opacity|radius|order|provider">. \
         Templates support pinshell:title/subtitle lang variants and pinshell-i18n.js; \
         window.pinshell.language is the app language. \
         window.pinshell: setSize, setPosition, setPassthrough, setOpacity, setRadius, \
@@ -402,9 +408,10 @@ public enum MCPPromptCatalog {
 
         Implementation rules:
         - Reuse a live template when it fits instead of building from scratch:
-          system-monitor.html (system:stats) or goal-progress.html (bilibili:stats).
-          Show it with pinshell_template_show and push
-          updates with pinshell_emit; read its data-protocol comment first with pinshell_template_read.
+          system-monitor.html (declares the native system-stats provider, so CPU/memory/disk/
+          network/processes update automatically while visible; only push supplemental fields)
+          or goal-progress.html (bilibili:stats). Show it with pinshell_template_show; read its
+          data-protocol comment first with pinshell_template_read, then push with pinshell_emit.
         - For an https endpoint, refresh inside the page with setInterval(refresh, \(milliseconds)).
           Call await pinshell.fetch(url, {headers}) and parse the response. It supports GET only,
           https only, a 15 s timeout, a 2 MB cap, and up to 20 headers.
@@ -488,8 +495,9 @@ public enum MCPPromptCatalog {
            pinshell_templates first and choose the closest file.
         2. Modify the complete HTML document. Preserve unless the change explicitly overrides:
            - <title>, <meta name="description">, and every <meta name="pinshell:*"> value,
-             including size/position/passthrough/opacity/radius/order;
+             including size/position/passthrough/opacity/radius/order/provider;
            - <html lang> and the pinshell:title/pinshell:subtitle variants for other languages;
+           - lifecycle hook subscriptions (onLoad/onShow/onHide/onResize/onUnload);
            - design-tokens.css and pinshell-i18n.js references, PINSHELL_STRINGS dictionaries,
              and data-i18n keys;
            - the established visual style and asset references;

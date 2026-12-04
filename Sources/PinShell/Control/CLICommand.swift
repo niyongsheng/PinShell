@@ -579,7 +579,13 @@ enum CLICommand {
             print("frame: \(numberText(frame["x"])),\(numberText(frame["y"])) "
                   + "\(numberText(frame["width"]))x\(numberText(frame["height"]))")
         }
+        print("displayMode: \(result["displayMode"]?.stringValue ?? "—")")
         print("visible: \(yesNo(result["visible"]?.boolValue))")
+        print("pageLoaded: \(yesNo(result["pageLoaded"]?.boolValue))")
+        let providers = result["providers"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        print("providers: \(providers.isEmpty ? "—" : providers.joined(separator: ","))")
+        let activeProviders = result["providerActive"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        print("providerActive: \(activeProviders.isEmpty ? "—" : activeProviders.joined(separator: ","))")
         print("passthrough: \(yesNo(result["passthrough"]?.boolValue))")
         print("watching: \(yesNo(result["watching"]?.boolValue))")
         print("opacity: \(numberText(result["opacity"]))")
@@ -597,8 +603,10 @@ enum CLICommand {
             let size = item["size"]
             let dimensions = "\(numberText(size?["width"]))x\(numberText(size?["height"]))"
             let path = item["path"]?.stringValue ?? ""
+            let providers = item["providers"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let providerText = providers.isEmpty ? "" : "  native:\(providers.joined(separator: ","))"
             let subtitle = description.isEmpty ? "" : "  \(description)"
-            print("\(name)\(subtitle)  [\(dimensions)]  \(path)")
+            print("\(name)\(subtitle)  [\(dimensions)]\(providerText)  \(path)")
         }
     }
 
@@ -694,6 +702,9 @@ enum CLICommand {
           <meta name="pinshell:opacity" content="0.9">
           <meta name="pinshell:radius" content="18">
           <meta name="pinshell:order" content="10">
+          <meta name="pinshell:provider" content="system-stats">
+
+        Lifecycle hooks in the page: pinshell.onLoad/onShow/onHide/onResize/onUnload.
 
         Agent example:
           PinShell show ./panel.html --watch --json
