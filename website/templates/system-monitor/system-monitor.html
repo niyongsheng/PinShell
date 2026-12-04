@@ -12,52 +12,105 @@
     "zh-Hans": {
       "meta": {
         "name": "系统状态",
-        "description": "CPU、内存、磁盘与网络监控，可切换视图。"
+        "description": "CPU、GPU、内存、网络与磁盘历史曲线。"
       }
     },
     "en": {
       "meta": {
         "name": "System Status",
-        "description": "CPU, memory, disk and network monitor with two views."
+        "description": "Live CPU, GPU, memory, network and disk history."
       },
       "ui": {
         "title": "System Status",
-        "viewGroup": "Display mode",
-        "ringMode": "Ring mode",
-        "barMode": "Bar mode",
-        "memory": "Memory",
-        "disk": "Disk",
         "healthOk": "Smooth",
         "healthBusy": "Busy",
         "healthHigh": "High",
+        "peakLabel": "Peak",
+        "avgLabel": "Avg",
+        "metricTabs": "Metrics",
+        "tabMem": "Memory",
+        "tabNet": "Network",
+        "tabDisk": "Disk",
+        "topProcessLabel": "Top",
+        "sensorTemp": "Temp",
+        "sensorFan": "Fan",
+        "sensorBattery": "Battery",
+        "sensorIO": "I/O",
+        "rangeLabel": "Last 3 min",
         "sourceLive": "Live",
         "sourceSimulated": "Simulated",
         "ageJustNow": "Just now",
         "ageSeconds": "{seconds}s ago",
         "refreshEvery": "Every 2 s",
-        "cpuDetail": "{cores} cores · load {load}"
+        "staleHint": "No agent data for 10 s — showing simulated data",
+        "chartAria": "{metric} history, last 3 minutes",
+        "chartEmpty": "Waiting for agent data",
+        "collecting": "Collecting history",
+        "seriesDown": "Down",
+        "seriesUp": "Up",
+        "seriesRead": "Read",
+        "seriesWrite": "Write",
+        "coresLabel": "{cores} cores",
+        "loadLabel": "Load {load}",
+        "tempLabel": "Temp {value}",
+        "fanLabel": "Fan {rpm}",
+        "pressureNormal": "Pressure normal",
+        "pressureWarning": "Pressure elevated",
+        "pressureCritical": "Pressure critical",
+        "swapLabel": "Swap {used}",
+        "sensorIOTitle": "Read {read} · Write {write}",
+        "chargingWithWatts": "{watts} charging",
+        "charging": "Charging",
+        "timeLeft": "{time} left",
+        "full": "Charged",
+        "batteryTitle": "Battery {text}",
+        "flipToProcesses": "Show active processes",
+        "flipBack": "Back to system status",
+        "processTitle": "Active processes",
+        "processSortCpu": "By CPU",
+        "processSortMemory": "By memory",
+        "processColumnName": "Process",
+        "processColumnMemory": "Memory",
+        "processCount": "{count} processes",
+        "processEmpty": "Waiting for process data"
       }
     }
   }
 }
 </script>
 <title>系统状态</title>
-<meta name="description" content="CPU、内存、磁盘与网络监控，可切换视图。">
-<meta name="pinshell:size" content="340x216">
+<meta name="description" content="CPU、GPU、内存、网络与磁盘历史曲线。">
+<meta name="pinshell:size" content="360x260">
 <meta name="pinshell:radius" content="18">
 <meta name="pinshell:order" content="4">
+<meta name="pinshell:provider" content="system-stats">
 <link rel="stylesheet" href="design-tokens.css">
 <!--
-  数据协议 —— agent / CLI 可通过窗口桥推送（全部字段可选，缺省时保留模拟值）：
-    emit('system:stats', {
-      cpu: 32, memory: 58, disk: 42,        // 百分比 0–100
-      cores: 10, load: 2.4,                 // CPU 详情：核心数、负载
-      memUsed: 9.3, memTotal: 16,           // GB
-      diskUsed: 196, diskTotal: 460,        // GB
-      netDown: 1.2, netUp: 0.3,             // MB/s
-      network: { down: 1.2, up: 0.3 }       // 网络也可写成对象
-    })
-  超过 10 秒没有新数据，自动回落到模拟演示数据。
+  AGENT PROTOCOL · system-monitor（系统状态）v1.4
+
+  Agent -> page (pinshell_emit):
+    system:stats {
+      cpu: 32, gpu: 12, memory: 58, disk: 42,      // 百分比 0–100
+      cores: 10, load: 2.4,                       // CPU 核心数与 1 分钟负载
+      memUsed: 9.3, memTotal: 16,                 // GB
+      memPressure: 'normal' | 'warning' | 'critical',
+      swapUsed: 0.4, swapTotal: 2,                // GB
+      diskUsed: 196, diskTotal: 460,              // GB
+      diskRead: 12.4, diskWrite: 3.2,             // MB/s
+      netDown: 1.2, netUp: 0.3,                   // MB/s
+      temp: 46, gpuTemp: 44, fan: 1200,           // °C、°C、rpm
+      battery: { level: 82, charging: true, watts: 30, minutesLeft: 72 },
+      topCPU: [{ name: 'WindowServer', cpu: 12 }],   // CPU 占用百分比
+      topMem: [{ name: 'Safari', memory: 1840 }]     // 内存占用 MB
+    }
+    所有字段可选，未推送的指标自动隐藏。超过 10 秒没有新数据，自动回落到模拟演示。
+    macOS 采样提示：top / vm_stat / df / netstat / pmset；温度与风扇通常需要 powermetrics。
+
+  Page -> agent (pinshell_poll_events):
+    system:ready { version: '1.4.0', mode, metrics: {...} }
+
+  原生数据：模板声明了 pinshell:provider=system-stats。PinShell 在模板显示时会自动
+  推送同样的 system:stats（每 2 秒），无需外部脚本；agent 仍可推送补充字段。
 -->
 <style>
   * { box-sizing: border-box; }
@@ -66,37 +119,43 @@
     color-scheme: light dark;
 
     /* 深色（默认）：石墨玻璃仪表盘 */
-    --panel-top: rgba(36, 36, 39, 0.93);
-    --panel-bottom: rgba(22, 22, 24, 0.95);
+    --panel-top: rgba(36, 36, 39, 0.94);
+    --panel-bottom: rgba(21, 21, 23, 0.96);
     --panel-border: rgba(255, 255, 255, 0.09);
     --panel-inset: rgba(255, 255, 255, 0.07);
     --ink: #f5f5f7;
     --ink-strong: rgba(255, 255, 255, 0.92);
-    --ink-soft: rgba(255, 255, 255, 0.88);
-    --ink-mid: rgba(255, 255, 255, 0.52);
-    --ink-muted: rgba(255, 255, 255, 0.40);
-    --ink-faint: rgba(255, 255, 255, 0.37);
-    --ink-weak: rgba(255, 255, 255, 0.32);
-    --ink-ghost: rgba(255, 255, 255, 0.26);
-    --hairline: rgba(255, 255, 255, 0.06);
+    --ink-soft: rgba(255, 255, 255, 0.80);
+    --ink-mid: rgba(255, 255, 255, 0.56);
+    --ink-muted: rgba(255, 255, 255, 0.43);
+    --ink-faint: rgba(255, 255, 255, 0.35);
+    --ink-weak: rgba(255, 255, 255, 0.28);
+    --hairline: rgba(255, 255, 255, 0.065);
     --control-bg: rgba(255, 255, 255, 0.055);
     --control-border: rgba(255, 255, 255, 0.05);
-    --control-ink: rgba(255, 255, 255, 0.34);
-    --control-hover: rgba(255, 255, 255, 0.72);
-    --control-active-bg: rgba(255, 255, 255, 0.14);
-    --control-active-ink: #f5f5f7;
-    --ico-bg: rgba(255, 255, 255, 0.055);
-    --ico-border: rgba(255, 255, 255, 0.045);
-    --bar-bg: rgba(255, 255, 255, 0.075);
-    --ring-bg-top: rgba(255, 255, 255, 0.07);
-    --ring-bg-bottom: rgba(255, 255, 255, 0.015);
-    --ring-track: rgba(255, 255, 255, 0.075);
+    --control-active-bg: rgba(255, 255, 255, 0.13);
+    --tile-bg: rgba(255, 255, 255, 0.05);
+    --tile-border: rgba(255, 255, 255, 0.045);
+    --grid: rgba(255, 255, 255, 0.06);
+    --crosshair: rgba(255, 255, 255, 0.26);
     --dot-idle: #6e6e73;
-    --accent: #2997ff;
     --green: #30d158;
     --orange: #ff9f0a;
     --red: #ff453a;
     --red-soft: #ff6961;
+    --focus: #0071e3;
+
+    /* 指标色：只用于数据，不用于控件 */
+    --m-cpu: #2997ff;
+    --m-gpu: #a78bfa;
+    --m-mem: #30d158;
+    --m-net: #2997ff;
+    --m-net-up: #30d158;
+    --m-disk: #ff9f0a;
+    --m-disk-w: #ffd60a;
+    --m-temp: #ff9f0a;
+    --m-batt: #30d158;
+    --m-fan: #98989d;
   }
 
   body {
@@ -105,37 +164,88 @@
     -webkit-user-select: none;
   }
 
+  [hidden] { display: none !important; }
+
+  .stage {
+    position: absolute; inset: 0;
+    perspective: 900px;
+    -webkit-perspective: 900px;
+  }
+  .flipper {
+    position: absolute; inset: 0;
+    transform-style: preserve-3d;
+    -webkit-transform-style: preserve-3d;
+    transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .flipper.flipped { transform: rotateY(180deg); }
+
   .panel {
     position: absolute; inset: 0;
     display: flex; flex-direction: column;
-    padding: 13px 15px 11px;
+    gap: 5px;
+    padding: 9px 13px 7px;
     color: var(--ink);
     background:
-      radial-gradient(120% 90% at 0% 0%, rgba(41, 151, 255, 0.11), transparent 55%),
-      radial-gradient(90% 70% at 100% 105%, rgba(48, 209, 88, 0.055), transparent 60%),
+      radial-gradient(120% 90% at 0% 0%, rgba(41, 151, 255, 0.09), transparent 55%),
+      radial-gradient(90% 70% at 100% 105%, rgba(48, 209, 88, 0.045), transparent 60%),
       linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
     border: 1px solid var(--panel-border);
     border-radius: 18px;
     box-shadow: inset 0 1px 0 var(--panel-inset);
-    -webkit-backdrop-filter: blur(26px) saturate(1.5);
-    backdrop-filter: blur(26px) saturate(1.5);
+    -webkit-backdrop-filter: blur(24px) saturate(1.45);
+    backdrop-filter: blur(24px) saturate(1.45);
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
     overflow: hidden;
   }
+  .panel.back { transform: rotateY(180deg); }
 
-  /* 整体健康度色调：脉冲点、状态胶囊共用 */
-  .panel[data-health="ok"]   { --tone: #30d158; --tone-soft: rgba(48, 209, 88, 0.12); --tone-line: rgba(48, 209, 88, 0.26); }
-  .panel[data-health="busy"] { --tone: #ff9f0a; --tone-soft: rgba(255, 159, 10, 0.13); --tone-line: rgba(255, 159, 10, 0.28); }
-  .panel[data-health="high"] { --tone: #ff453a; --tone-soft: rgba(255, 69, 58, 0.14);  --tone-line: rgba(255, 69, 58, 0.30); }
+  .panel[data-health="ok"]   { --tone: var(--green);  --tone-soft: rgba(48, 209, 88, 0.12);  --tone-line: rgba(48, 209, 88, 0.26); }
+  .panel[data-health="busy"] { --tone: var(--orange); --tone-soft: rgba(255, 159, 10, 0.13); --tone-line: rgba(255, 159, 10, 0.28); }
+  .panel[data-health="high"] { --tone: var(--red);    --tone-soft: rgba(255, 69, 58, 0.14);   --tone-line: rgba(255, 69, 58, 0.30); }
 
-  header {
+  .panel[data-tab="cpu"]  { --series: var(--m-cpu);  --series-alt: var(--m-mem); }
+  .panel[data-tab="gpu"]  { --series: var(--m-gpu);  --series-alt: var(--m-cpu); }
+  .panel[data-tab="mem"]  { --series: var(--m-mem);  --series-alt: var(--m-cpu); }
+  .panel[data-tab="net"]  { --series: var(--m-net);  --series-alt: var(--m-net-up); }
+  .panel[data-tab="disk"] { --series: var(--m-disk); --series-alt: var(--m-disk-w); }
+
+  /* ── Header ─────────────────────────────────────────────── */
+  .head {
     flex: none;
-    display: flex; align-items: center; justify-content: space-between;
-    height: 21px;
-    padding-bottom: 9px;
+    height: 25px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 5px;
     border-bottom: 1px solid var(--hairline);
   }
-  .title { display: flex; align-items: center; gap: 7px; min-width: 0; }
-  .title-text { font-size: 13px; font-weight: 650; letter-spacing: -0.1px; white-space: nowrap; }
+  .title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .title-text {
+    font-size: 12.5px; font-weight: 650; letter-spacing: -0.1px;
+    white-space: nowrap;
+  }
+
+  .tools { display: flex; align-items: center; gap: 6px; flex: none; }
+  .icon-btn {
+    flex: none;
+    width: 18px; height: 18px;
+    display: grid; place-items: center;
+    padding: 0; border: 0; border-radius: 5px;
+    background: transparent;
+    color: var(--ink-faint);
+    cursor: pointer;
+    transition: color 0.18s ease, background 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .icon-btn:hover { color: var(--ink-mid); background: var(--control-bg); }
+  .icon-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .icon-btn svg { width: 11px; height: 11px; display: block; }
+
+  .sort-label {
+    font-size: 8.5px; font-weight: 600;
+    letter-spacing: 0.2px;
+    color: var(--ink-weak);
+    white-space: nowrap;
+  }
 
   .pulse {
     position: relative; flex: none;
@@ -155,214 +265,281 @@
     0% { transform: scale(0.6); opacity: 0.55; }
     70%, 100% { transform: scale(2.2); opacity: 0; }
   }
+  body.paused .pulse::after { animation-play-state: paused; }
 
   .chip {
     flex: none;
-    height: 16px; padding: 0 7px;
+    height: 15px; padding: 0 6px;
     display: inline-flex; align-items: center;
     border-radius: 999px;
-    font-size: 9.5px; font-weight: 600; letter-spacing: 0.2px;
+    font-size: 9px; font-weight: 600; letter-spacing: 0.2px;
     color: var(--tone);
     background: var(--tone-soft);
     border: 1px solid var(--tone-line);
     transition: color 0.3s ease, background 0.3s ease, border-color 0.3s ease;
   }
 
-  .tools { display: flex; align-items: center; gap: 8px; flex: none; }
-
-  /* 视图切换：圆环 / 进度条 */
-  .view-toggle {
-    display: flex; align-items: center; gap: 1px;
-    height: 20px; padding: 1px;
-    border-radius: 999px;
-    background: var(--control-bg);
-    border: 1px solid var(--control-border);
-  }
-  .view-btn {
-    width: 21px; height: 16px;
-    display: grid; place-items: center;
-    padding: 0; border: 0; border-radius: 999px;
-    background: transparent;
-    color: var(--control-ink);
-    cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .view-btn:hover { color: var(--control-hover); }
-  .view-btn.active {
-    background: var(--control-active-bg);
-    color: var(--control-active-ink);
-    box-shadow: inset 0 1px 0 var(--panel-inset);
-  }
-  .view-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .view-btn svg { display: block; width: 11px; height: 11px; }
-
   .clock {
     flex: none;
-    font-size: 10.5px; font-weight: 500;
+    font-size: 9.5px; font-weight: 500;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.2px;
     color: var(--ink-muted);
   }
 
-  .metrics {
-    flex: 1; min-height: 0;
-    display: flex; flex-direction: column; justify-content: space-between;
-    padding: 10px 0 9px;
-  }
-  .metric { min-width: 0; }
-  .bars-view { display: flex; flex-direction: column; gap: 7px; }
-
-  .top { display: flex; align-items: center; gap: 7px; height: 20px; }
-  .ico {
+  /* ── Hero ───────────────────────────────────────────────── */
+  .hero {
     flex: none;
-    width: 19px; height: 19px;
-    display: grid; place-items: center;
-    border-radius: 6px;
-    color: var(--c);
-    background: var(--ico-bg);
-    border: 1px solid var(--ico-border);
-    transition: color 0.3s ease;
+    height: 28px;
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+    padding-top: 2px;
   }
-  .ico svg { display: block; width: 13px; height: 13px; }
-  .name {
-    flex: none; width: 48px;
-    font-size: 11.5px; font-weight: 600;
-    letter-spacing: 0.1px;
-    color: var(--ink-strong);
+  .hero-main {
+    display: flex; align-items: baseline; gap: 5px;
+    min-width: 0;
   }
-  .detail {
-    flex: 1; min-width: 0;
-    font-size: 9.5px; font-weight: 500;
+  .hero-label {
+    flex: none;
+    font-size: 9px; font-weight: 650;
+    letter-spacing: 0.4px;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+  }
+  .hero-value {
+    flex: none;
+    display: flex; align-items: baseline; gap: 1px;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.1px;
+  }
+  .hero-value b {
+    font-size: 25px; font-weight: 700;
+    letter-spacing: -0.6px;
+    color: var(--ink);
+  }
+  .hero-value i {
+    font-style: normal;
+    font-size: 10px; font-weight: 600;
+    color: var(--ink-muted);
+  }
+  .hero-alt {
+    flex: 1; min-width: 0;
+    font-size: 9px; font-weight: 500;
     color: var(--ink-faint);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .value {
-    flex: none;
-    display: flex; align-items: baseline; gap: 1px;
+  .hero-meta {
+    flex: 0 1 auto; min-width: 0;
+    font-size: 9px; font-weight: 500;
     font-variant-numeric: tabular-nums;
-  }
-  .value b {
-    min-width: 28px;
-    font-size: 16px; font-weight: 700;
-    letter-spacing: -0.45px;
+    color: var(--ink-muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     text-align: right;
-    color: var(--ink);
-    transition: color 0.3s ease;
-  }
-  .value i {
-    font-style: normal;
-    font-size: 9px; font-weight: 600;
-    color: var(--ink-weak);
   }
 
-  /* 每个指标的基础色，超阈值时由 .hot 覆盖为警示红 */
-  .m-cpu  { --c: #2997ff; --c2: #7cc4ff; --glow: rgba(41, 151, 255, 0.50); }
-  .m-mem  { --c: #30d158; --c2: #7ee787; --glow: rgba(48, 209, 88, 0.45); }
-  .m-disk { --c: #ff9f0a; --c2: #ffc15c; --glow: rgba(255, 159, 10, 0.45); }
-  .metric.hot { --c: #ff453a; --c2: #ff8a80; --glow: rgba(255, 69, 58, 0.55); }
-  .metric.hot .value b { color: var(--red-soft); }
-
-  .bar {
+  /* ── Chart ──────────────────────────────────────────────── */
+  .chart {
     position: relative;
-    height: 5px;
-    border-radius: 999px;
-    background: var(--bar-bg);
+    flex: 1 1 auto;
+    min-height: 50px;
   }
-  .fill {
-    position: absolute; left: 0; top: 0; bottom: 0; width: 0;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--c), var(--c2));
-    box-shadow: 0 0 10px var(--glow);
-    transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
-  }
-  .fill::after {
-    content: '';
-    position: absolute; right: 0; top: 50%;
-    width: 6px; height: 6px; margin-top: -3px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 0 7px var(--glow);
-    opacity: 0.92;
-    transition: opacity 0.3s ease;
-  }
-  .fill.zero::after { opacity: 0; }
-
-  /* 圆环视图 */
-  .rings-view { display: none; }
-  .panel[data-view="rings"] .bars-view { display: none; }
-  .panel[data-view="rings"] .rings-view {
-    display: flex; flex-direction: column; align-items: center; gap: 7px;
-  }
-  .panel[data-view="rings"] .metrics {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-around;
-    gap: 6px;
-    padding: 6px 0 4px;
-  }
-  .panel[data-view="rings"] .metric {
-    flex: 1; min-width: 0;
-    display: flex; justify-content: center;
-  }
-
-  .ring {
-    position: relative; flex: none;
-    width: 68px; height: 68px;
-    display: grid; place-items: center;
-  }
-  .ring::before {
-    content: '';
-    position: absolute; inset: 6px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 50% 30%, var(--ring-bg-top), var(--ring-bg-bottom));
-    box-shadow: inset 0 1px 0 var(--panel-inset);
-  }
-  .ring svg {
+  .chart svg {
     position: absolute; inset: 0;
     width: 100%; height: 100%;
-    transform: rotate(-90deg);
-    overflow: visible;
+    display: block;
+    pointer-events: none;
   }
-  .ring-track { fill: none; stroke: var(--ring-track); stroke-width: 5.5; }
-  .ring-fill {
+  .grid line {
+    stroke: var(--grid);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .area { fill: url(#areaFill); }
+  .area-top { stop-color: var(--series); stop-opacity: 0.26; }
+  .area-bottom { stop-color: var(--series); stop-opacity: 0; }
+  .line {
     fill: none;
-    stroke: var(--c);
-    stroke-width: 5.5;
+    stroke: var(--series);
+    stroke-width: 1.6;
     stroke-linecap: round;
-    transition: stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.3s ease;
-    filter: drop-shadow(0 0 3px var(--glow));
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
   }
-  .ring .value { position: relative; z-index: 1; }
-  .ring .value b { min-width: 0; }
-  .ring-caption {
-    display: flex; flex-direction: column; align-items: center; gap: 2px;
-    width: 100%;
+  .line.alt {
+    stroke: var(--series-alt);
+    stroke-width: 1.2;
+    opacity: 0.9;
   }
-  .ring-name {
-    display: flex; align-items: center; gap: 4px;
-    font-size: 11px; font-weight: 600;
-    color: var(--ink-soft);
+  .crosshair {
+    stroke: var(--crosshair);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+    vector-effect: non-scaling-stroke;
   }
-  .ring-caption .detail {
-    flex: none; width: 100%;
-    text-align: center;
-  }
-  .ico-sm {
-    width: 15px; height: 15px;
-    background: transparent; border: 0;
-  }
-  .ico-sm svg { width: 11px; height: 11px; }
+  .hover-dot { fill: var(--series); stroke: var(--panel-bottom); stroke-width: 1.2; }
+  .hover-dot.alt { fill: var(--series-alt); }
+  .now-dot { fill: var(--series); }
 
-  footer {
+  .axis-max {
+    position: absolute; top: 0; right: 1px;
+    font-size: 7.5px; font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-weak);
+    pointer-events: none;
+  }
+  .range {
+    position: absolute; bottom: -1px; left: 1px;
+    font-size: 7.5px; font-weight: 500;
+    letter-spacing: 0.1px;
+    color: var(--ink-weak);
+    pointer-events: none;
+  }
+  .chart-empty {
+    position: absolute; inset: 0;
+    display: grid; place-items: center;
+    font-size: 9px; font-weight: 500;
+    color: var(--ink-weak);
+    pointer-events: none;
+  }
+  .tip {
+    position: absolute; left: 0; top: 0;
+    transform: translate(-50%, -100%);
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: rgba(28, 28, 30, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #f5f5f7;
+    font-size: 8.5px; font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s ease;
+    z-index: 2;
+  }
+
+  /* ── Tabs ───────────────────────────────────────────────── */
+  .tabs {
     flex: none;
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    height: 13px;
-    padding-top: 8px;
-    border-top: 1px solid var(--hairline);
+    height: 21px;
+    display: flex; gap: 2px;
+    padding: 1px;
+    border-radius: 999px;
+    background: var(--control-bg);
+    border: 1px solid var(--control-border);
+  }
+  .tab {
+    flex: 1 1 auto; min-width: 0;
+    height: 17px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    padding: 0 3px;
+    border: 0; border-radius: 999px;
+    background: transparent;
+    color: var(--ink-faint);
+    font-family: inherit;
+    font-size: 9.5px; font-weight: 600;
+    white-space: nowrap; overflow: hidden;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tab:hover { color: var(--ink-mid); }
+  .tab[aria-pressed="true"] {
+    background: var(--control-active-bg);
+    color: var(--ink);
+    box-shadow: inset 0 1px 0 var(--panel-inset);
+  }
+  .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .tab[data-tab="cpu"]  { --tab-color: var(--m-cpu); }
+  .tab[data-tab="gpu"]  { --tab-color: var(--m-gpu); }
+  .tab[data-tab="mem"]  { --tab-color: var(--m-mem); }
+  .tab[data-tab="net"]  { --tab-color: var(--m-net); }
+  .tab[data-tab="disk"] { --tab-color: var(--m-disk); }
+  .tab .mini {
+    font-size: 9px; font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: var(--tab-color, var(--ink-mid));
+    opacity: 0.9;
+  }
+  .tab:not([aria-pressed="true"]) .mini { opacity: 0.62; }
+
+  /* ── Detail / top process ───────────────────────────────── */
+  .detail {
+    flex: none;
+    height: 11px;
     font-size: 9.5px; font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-faint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .top-proc {
+    flex: none;
+    height: 11px;
+    display: flex; align-items: center; gap: 4px;
+    font-size: 9.5px; font-weight: 500;
+    white-space: nowrap; overflow: hidden;
+    cursor: pointer;
+  }
+  .top-proc:hover .top-items { color: var(--ink-soft); }
+  .top-chev {
+    flex: none;
+    font-size: 11px; line-height: 1;
+    color: var(--ink-weak);
+  }
+  .top-label {
+    flex: none;
+    font-size: 8.5px; font-weight: 650;
+    letter-spacing: 0.2px;
+    color: var(--ink-weak);
+    text-transform: uppercase;
+  }
+  .top-items {
+    min-width: 0;
+    color: var(--ink-mid);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* ── Sensors ────────────────────────────────────────────── */
+  .sensors {
+    flex: none;
+    height: 26px;
+    display: flex; gap: 5px;
+  }
+  .sensor {
+    flex: 1 1 0; min-width: 0;
+    display: flex; flex-direction: column; justify-content: center; gap: 1px;
+    padding: 0 7px;
+    border-radius: 8px;
+    background: var(--tile-bg);
+    border: 1px solid var(--tile-border);
+    overflow: hidden;
+  }
+  .s-label {
+    font-size: 7.5px; font-weight: 600;
+    letter-spacing: 0.3px;
+    color: var(--ink-weak);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .s-value {
+    font-size: 10px; font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sensor[data-kind="io"] .s-value { font-size: 9.5px; }
+  .s-value.warn { color: var(--orange); }
+  .s-value.bad  { color: var(--red-soft); }
+  .s-value.good { color: var(--green); }
+
+  /* ── Footer ─────────────────────────────────────────────── */
+  .foot {
+    flex: none;
+    height: 19px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-top: 4px;
+    border-top: 1px solid var(--hairline);
+    font-size: 9px; font-weight: 500;
     color: var(--ink-weak);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.1px;
@@ -379,217 +556,289 @@
     box-shadow: 0 0 0 2px rgba(48, 209, 88, 0.13);
   }
   .source.live .label { color: var(--ink-mid); }
-  .source .sep, .source .age { color: var(--ink-ghost); }
+  .source .sep, .source .age { color: var(--ink-weak); }
 
   .net { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
-  .net .arrow { font-size: 10px; font-weight: 700; }
-  .net .down .arrow { color: var(--accent); }
-  .net .up .arrow { color: var(--green); }
+  .net .arrow { font-size: 9.5px; font-weight: 700; }
+  .net .down .arrow { color: var(--m-net); }
+  .net .up .arrow { color: var(--m-net-up); }
   .net b { font-weight: 600; color: var(--ink-mid); }
-  .net .unit { color: var(--ink-ghost); }
+  .net .unit { color: var(--ink-weak); }
 
-  /* 浅色：珍珠白玻璃仪表盘 + 加深的语义色 */
+  /* ── 背面：活跃进程列表 ─────────────────────────────────── */
+  .proc-cols {
+    flex: none;
+    height: 12px;
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) 44px 58px;
+    gap: 6px;
+    align-items: end;
+    font-size: 7.5px; font-weight: 600;
+    letter-spacing: 0.3px;
+    color: var(--ink-weak);
+    text-transform: uppercase;
+  }
+  .proc-cols span:nth-child(3),
+  .proc-cols span:nth-child(4) { text-align: right; }
+
+  .proc-body {
+    position: relative;
+    flex: 1; min-height: 0;
+  }
+  .proc-list {
+    position: absolute; inset: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .proc-list::-webkit-scrollbar { width: 0; height: 0; }
+  .proc-row {
+    height: 27px;
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) 44px 58px;
+    gap: 6px;
+    align-items: center;
+    border-top: 1px solid var(--hairline);
+    font-variant-numeric: tabular-nums;
+  }
+  .proc-row:first-child { border-top: 0; }
+  .proc-rank {
+    font-size: 8.5px; font-weight: 600;
+    color: var(--ink-weak);
+  }
+  .proc-name {
+    font-size: 10px; font-weight: 550;
+    color: var(--ink-soft);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .proc-cpu {
+    font-size: 9.5px; font-weight: 650;
+    color: var(--m-cpu);
+    text-align: right;
+  }
+  .proc-mem {
+    font-size: 9px; font-weight: 600;
+    color: var(--m-mem);
+    text-align: right;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .proc-empty {
+    position: absolute; inset: 0;
+    display: grid; place-items: center;
+    font-size: 9px; font-weight: 500;
+    color: var(--ink-weak);
+    pointer-events: none;
+  }
+  .proc-count {
+    font-size: 9px; font-weight: 500;
+    color: var(--ink-weak);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* ── 浅色：珍珠白玻璃仪表盘 + 加深的语义色 ─────────────── */
   @media (prefers-color-scheme: light) {
     :root {
-      --panel-top: rgba(255, 255, 255, 0.94);
-      --panel-bottom: rgba(242, 242, 245, 0.96);
+      --panel-top: rgba(255, 255, 255, 0.95);
+      --panel-bottom: rgba(242, 242, 245, 0.97);
       --panel-border: rgba(0, 0, 0, 0.09);
       --panel-inset: rgba(255, 255, 255, 0.9);
       --ink: var(--ps-ink);
       --ink-strong: rgba(29, 29, 31, 0.9);
-      --ink-soft: rgba(29, 29, 31, 0.84);
-      --ink-mid: rgba(29, 29, 31, 0.55);
-      --ink-muted: rgba(29, 29, 31, 0.5);
+      --ink-soft: rgba(29, 29, 31, 0.82);
+      --ink-mid: rgba(29, 29, 31, 0.58);
+      --ink-muted: rgba(29, 29, 31, 0.50);
       --ink-faint: rgba(29, 29, 31, 0.42);
-      --ink-weak: rgba(29, 29, 31, 0.36);
-      --ink-ghost: rgba(29, 29, 31, 0.3);
+      --ink-weak: rgba(29, 29, 31, 0.33);
       --hairline: rgba(0, 0, 0, 0.08);
       --control-bg: rgba(0, 0, 0, 0.055);
       --control-border: rgba(0, 0, 0, 0.05);
-      --control-ink: rgba(29, 29, 31, 0.4);
-      --control-hover: rgba(29, 29, 31, 0.72);
       --control-active-bg: rgba(255, 255, 255, 0.95);
-      --control-active-ink: var(--ps-ink);
-      --ico-bg: rgba(0, 0, 0, 0.045);
-      --ico-border: rgba(0, 0, 0, 0.04);
-      --bar-bg: rgba(0, 0, 0, 0.08);
-      --ring-bg-top: rgba(255, 255, 255, 0.9);
-      --ring-bg-bottom: rgba(0, 0, 0, 0.03);
-      --ring-track: rgba(0, 0, 0, 0.09);
+      --tile-bg: rgba(0, 0, 0, 0.04);
+      --tile-border: rgba(0, 0, 0, 0.04);
+      --grid: rgba(0, 0, 0, 0.07);
+      --crosshair: rgba(0, 0, 0, 0.30);
       --dot-idle: rgba(29, 29, 31, 0.35);
-      --accent: var(--ps-primary);
       --green: #248a3d;
       --orange: #b25000;
       --red: #d13b33;
       --red-soft: #d13b33;
+      --m-cpu: #0066cc;
+      --m-gpu: #5e5ce6;
+      --m-mem: #248a3d;
+      --m-net: #0066cc;
+      --m-net-up: #248a3d;
+      --m-disk: #b25000;
+      --m-disk-w: #8a6100;
+      --m-temp: #b25000;
+      --m-batt: #248a3d;
+      --m-fan: #6e6e73;
     }
 
+    .panel {
+      background:
+        radial-gradient(120% 90% at 0% 0%, rgba(0, 102, 204, 0.045), transparent 55%),
+        radial-gradient(90% 70% at 100% 105%, rgba(36, 138, 61, 0.03), transparent 60%),
+        linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
+    }
     .panel[data-health="ok"]   { --tone: #248a3d; --tone-soft: rgba(36, 138, 61, 0.10); --tone-line: rgba(36, 138, 61, 0.25); }
-    .panel[data-health="busy"] { --tone: #b25000; --tone-soft: rgba(178, 80, 0, 0.11); --tone-line: rgba(178, 80, 0, 0.26); }
+    .panel[data-health="busy"] { --tone: #b25000; --tone-soft: rgba(178, 80, 0, 0.11);  --tone-line: rgba(178, 80, 0, 0.26); }
     .panel[data-health="high"] { --tone: #d13b33; --tone-soft: rgba(209, 59, 51, 0.11); --tone-line: rgba(209, 59, 51, 0.26); }
 
-    .metric.m-cpu  { --c: var(--ps-primary); --c2: #4da3ff; --glow: rgba(0, 102, 204, 0.25); }
-    .metric.m-mem  { --c: #248a3d; --c2: #5ccf7a; --glow: rgba(36, 138, 61, 0.22); }
-    .metric.m-disk { --c: #b25000; --c2: #e0912f; --glow: rgba(178, 80, 0, 0.22); }
-    .metric.hot    { --c: #d13b33; --c2: #ff7b72; --glow: rgba(209, 59, 51, 0.25); }
-    .metric.hot .value b { color: #d13b33; }
+    .tip {
+      background: rgba(255, 255, 255, 0.97);
+      border-color: rgba(0, 0, 0, 0.10);
+      color: var(--ps-ink);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .pulse::after { animation: none; }
-    .fill, .chip, .ico, .value b { transition: none; }
+    .flipper { transition: none; }
+    .chip, .tab, .s-value, .hero-value b, .source .dot, .tip, .icon-btn { transition: none; }
+  }
+
+  /* ── 尺寸降级：优先保住图表 ─────────────────────────────── */
+  @media (max-height: 246px) {
+    .top-proc { display: none !important; }
+  }
+  @media (max-height: 224px) {
+    .sensors { display: none !important; }
+  }
+  @media (max-height: 202px) {
+    .detail { display: none !important; }
+    .hero-meta { display: none; }
+  }
+  @media (max-height: 178px) {
+    .foot { display: none !important; }
+  }
+  @media (max-height: 150px) {
+    .head { height: 21px; }
+    .title-text { font-size: 11px; }
+    .hero { height: 22px; }
+    .hero-value b { font-size: 20px; }
+    .tabs { height: 19px; }
+    .tab { font-size: 9px; }
+    .icon-btn { width: 14px; height: 14px; }
+    .icon-btn svg { width: 9px; height: 9px; }
+  }
+  @media (max-width: 345px) {
+    .tab .mini { display: none; }
+  }
+  @media (max-width: 310px) {
+    .clock { display: none; }
+  }
+  @media (max-width: 300px) {
+    .proc-cols, .proc-row { grid-template-columns: 16px minmax(0, 1fr) 44px; }
+    .proc-cols span:last-child, .proc-mem { display: none; }
+  }
+  @media (max-width: 280px) {
+    .hero-meta { display: none; }
+    .sensor[data-kind="io"] { display: none; }
+  }
+  @media (max-width: 240px) {
+    .hero-label { display: none; }
+    .tab { font-size: 8.5px; padding: 0 2px; }
   }
 </style>
 </head>
 <body>
-<div class="panel ps-dim-surface" id="panel" data-health="ok">
-  <header>
+<div class="stage">
+<div class="flipper" id="flipper">
+<div class="panel ps-dim-surface" id="panel" data-mode="demo" data-tab="cpu" data-health="ok">
+  <header class="head">
     <div class="title">
       <span class="pulse"></span>
       <span class="title-text" data-i18n="title">系统状态</span>
-      <span class="chip" id="chip">流畅</span>
+      <span class="chip" id="chip" data-i18n="healthOk">流畅</span>
     </div>
     <div class="tools">
-      <div class="view-toggle" role="group" aria-label="显示模式" data-i18n-aria-label="viewGroup">
-        <button type="button" class="view-btn" data-view="rings" title="圆环模式" aria-label="圆环模式" aria-pressed="false" data-i18n-title="ringMode" data-i18n-aria-label="ringMode">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-            <circle cx="6" cy="6" r="4.1" opacity=".45"/>
-            <path d="M6 1.9a4.1 4.1 0 0 1 3.55 6.15"/>
-          </svg>
-        </button>
-        <button type="button" class="view-btn active" data-view="bars" title="进度条模式" aria-label="进度条模式" aria-pressed="true" data-i18n-title="barMode" data-i18n-aria-label="barMode">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-            <path d="M2 3h8M2 6h5.5M2 9h7"/>
-          </svg>
-        </button>
-      </div>
-      <div class="clock" id="clock">--:--</div>
+      <button type="button" class="icon-btn" id="flipBtn" aria-controls="processPanel" aria-expanded="false" title="查看活跃进程" aria-label="查看活跃进程" data-i18n-title="flipToProcesses" data-i18n-aria-label="flipToProcesses">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+          <path d="M2 3h.01M2 6h.01M2 9h.01M4.6 3h5.4M4.6 6h5.4M4.6 9h5.4"/>
+        </svg>
+      </button>
+      <span class="clock" id="clock">--:--</span>
     </div>
   </header>
 
-  <main class="metrics">
-    <section class="metric m-cpu" id="metric-cpu">
-      <div class="bars-view">
-        <div class="top">
-          <span class="ico">
-            <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-              <rect x="3.2" y="3.2" width="7.6" height="7.6" rx="1.6"/>
-              <path d="M5.4 1v1.4M8.6 1v1.4M5.4 11.6V13M8.6 11.6V13M1 5.4h1.4M1 8.6h1.4M11.6 5.4H13M11.6 8.6H13"/>
-            </svg>
-          </span>
-          <span class="name">CPU</span>
-          <span class="detail" data-detail>8 核 · 负载 0.00</span>
-          <span class="value"><b data-value>0</b><i>%</i></span>
-        </div>
-        <div class="bar"><div class="fill zero" data-fill></div></div>
-      </div>
-      <div class="rings-view">
-        <div class="ring">
-          <svg viewBox="0 0 64 64" aria-hidden="true">
-            <circle class="ring-track" cx="32" cy="32" r="27"/>
-            <circle class="ring-fill" data-ring pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" cx="32" cy="32" r="27"/>
-          </svg>
-          <span class="value"><b data-value>0</b><i>%</i></span>
-        </div>
-        <div class="ring-caption">
-          <span class="ring-name">
-            <span class="ico ico-sm">
-              <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-                <rect x="3.2" y="3.2" width="7.6" height="7.6" rx="1.6"/>
-                <path d="M5.4 1v1.4M8.6 1v1.4M5.4 11.6V13M8.6 11.6V13M1 5.4h1.4M1 8.6h1.4M11.6 5.4H13M11.6 8.6H13"/>
-              </svg>
-            </span>CPU
-          </span>
-          <span class="detail" data-detail>8 核 · 负载 0.00</span>
-        </div>
-      </div>
-    </section>
+  <section class="hero">
+    <div class="hero-main">
+      <span class="hero-label" id="heroLabel">CPU</span>
+      <span class="hero-value"><b id="heroValue">0</b><i id="heroUnit">%</i></span>
+      <span class="hero-alt" id="heroAlt"></span>
+    </div>
+    <span class="hero-meta" id="heroMeta">峰值 — · 均 —</span>
+  </section>
 
-    <section class="metric m-mem" id="metric-mem">
-      <div class="bars-view">
-        <div class="top">
-          <span class="ico">
-            <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-              <rect x="1.6" y="3.6" width="10.8" height="6.8" rx="1.4"/>
-              <path d="M4 10.4v1.9M7 10.4v1.9M10 10.4v1.9"/>
-              <path d="M4.2 6v2M7 6v2M9.8 6v2" opacity=".55"/>
-            </svg>
-          </span>
-          <span class="name" data-i18n="memory">内存</span>
-          <span class="detail" data-detail>0 / 16 GB</span>
-          <span class="value"><b data-value>0</b><i>%</i></span>
-        </div>
-        <div class="bar"><div class="fill zero" data-fill></div></div>
-      </div>
-      <div class="rings-view">
-        <div class="ring">
-          <svg viewBox="0 0 64 64" aria-hidden="true">
-            <circle class="ring-track" cx="32" cy="32" r="27"/>
-            <circle class="ring-fill" data-ring pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" cx="32" cy="32" r="27"/>
-          </svg>
-          <span class="value"><b data-value>0</b><i>%</i></span>
-        </div>
-        <div class="ring-caption">
-          <span class="ring-name">
-            <span class="ico ico-sm">
-              <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-                <rect x="1.6" y="3.6" width="10.8" height="6.8" rx="1.4"/>
-                <path d="M4 10.4v1.9M7 10.4v1.9M10 10.4v1.9"/>
-                <path d="M4.2 6v2M7 6v2M9.8 6v2" opacity=".55"/>
-              </svg>
-            </span><span data-i18n="memory">内存</span>
-          </span>
-          <span class="detail" data-detail>0 / 16 GB</span>
-        </div>
-      </div>
-    </section>
+  <section class="chart" id="chart" role="img" aria-label="CPU 历史曲线">
+    <svg id="chartSvg" viewBox="0 0 332 66" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" class="area-top"/>
+          <stop offset="100%" class="area-bottom"/>
+        </linearGradient>
+      </defs>
+      <g class="grid">
+        <line x1="0" y1="16" x2="332" y2="16"/>
+        <line x1="0" y1="33" x2="332" y2="33"/>
+        <line x1="0" y1="50" x2="332" y2="50"/>
+      </g>
+      <path class="area" id="areaPath" d=""/>
+      <path class="line" id="linePath" d=""/>
+      <path class="line alt" id="lineAltPath" d="" hidden/>
+      <line class="crosshair" id="crosshair" x1="0" y1="0" x2="0" y2="0" hidden/>
+      <circle class="hover-dot" id="hoverDot" r="2.4" cx="0" cy="0" hidden/>
+      <circle class="hover-dot alt" id="hoverAltDot" r="2.2" cx="0" cy="0" hidden/>
+      <circle class="now-dot" id="nowDot" r="2.6" cx="0" cy="0" hidden/>
+    </svg>
+    <span class="axis-max" id="axisMax"></span>
+    <span class="range" data-i18n="rangeLabel">近 3 分钟</span>
+    <span class="chart-empty" id="chartEmpty" data-i18n="chartEmpty">等待 Agent 数据</span>
+    <div class="tip" id="chartTip" aria-hidden="true"></div>
+  </section>
 
-    <section class="metric m-disk" id="metric-disk">
-      <div class="bars-view">
-        <div class="top">
-          <span class="ico">
-            <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-              <rect x="1.8" y="2.4" width="10.4" height="9.2" rx="2.2"/>
-              <circle cx="7" cy="6.2" r="1.05"/>
-              <path d="M4.4 10.3h5.2" opacity=".55"/>
-            </svg>
-          </span>
-          <span class="name" data-i18n="disk">磁盘</span>
-          <span class="detail" data-detail>0 / 460 GB</span>
-          <span class="value"><b data-value>0</b><i>%</i></span>
-        </div>
-        <div class="bar"><div class="fill zero" data-fill></div></div>
-      </div>
-      <div class="rings-view">
-        <div class="ring">
-          <svg viewBox="0 0 64 64" aria-hidden="true">
-            <circle class="ring-track" cx="32" cy="32" r="27"/>
-            <circle class="ring-fill" data-ring pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" cx="32" cy="32" r="27"/>
-          </svg>
-          <span class="value"><b data-value>0</b><i>%</i></span>
-        </div>
-        <div class="ring-caption">
-          <span class="ring-name">
-            <span class="ico ico-sm">
-              <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-                <rect x="1.8" y="2.4" width="10.4" height="9.2" rx="2.2"/>
-                <circle cx="7" cy="6.2" r="1.05"/>
-                <path d="M4.4 10.3h5.2" opacity=".55"/>
-              </svg>
-            </span><span data-i18n="disk">磁盘</span>
-          </span>
-          <span class="detail" data-detail>0 / 460 GB</span>
-        </div>
-      </div>
-    </section>
-  </main>
+  <div class="tabs" role="group" aria-label="指标" data-i18n-aria-label="metricTabs">
+    <button type="button" class="tab" data-tab="cpu" aria-pressed="true">CPU <span class="mini" data-mini="cpu">—</span></button>
+    <button type="button" class="tab" data-tab="gpu" aria-pressed="false">GPU <span class="mini" data-mini="gpu">—</span></button>
+    <button type="button" class="tab" data-tab="mem" aria-pressed="false"><span data-i18n="tabMem">内存</span> <span class="mini" data-mini="mem">—</span></button>
+    <button type="button" class="tab" data-tab="net" aria-pressed="false"><span data-i18n="tabNet">网络</span> <span class="mini" data-mini="net">—</span></button>
+    <button type="button" class="tab" data-tab="disk" aria-pressed="false"><span data-i18n="tabDisk">磁盘</span> <span class="mini" data-mini="disk">—</span></button>
+  </div>
 
-  <footer>
+  <div class="detail" id="detail">—</div>
+  <div class="top-proc" id="topProc" role="button" tabindex="0" hidden title="查看活跃进程" aria-label="查看活跃进程" data-i18n-title="flipToProcesses" data-i18n-aria-label="flipToProcesses">
+    <span class="top-label" id="topProcessLabel" data-i18n="topProcessLabel">占用最高</span>
+    <span class="top-items" id="topProcItems"></span>
+    <span class="top-chev" aria-hidden="true">›</span>
+  </div>
+
+  <section class="sensors" id="sensors" hidden>
+    <div class="sensor" id="sensorTemp" data-kind="temp" hidden>
+      <span class="s-label" data-i18n="sensorTemp">温度</span>
+      <b class="s-value" id="sensorTempValue">—</b>
+    </div>
+    <div class="sensor" id="sensorFan" data-kind="fan" hidden>
+      <span class="s-label" data-i18n="sensorFan">风扇</span>
+      <b class="s-value" id="sensorFanValue">—</b>
+    </div>
+    <div class="sensor" id="sensorBattery" data-kind="battery" hidden>
+      <span class="s-label" data-i18n="sensorBattery">电池</span>
+      <b class="s-value" id="sensorBatteryValue">—</b>
+    </div>
+    <div class="sensor" id="sensorIO" data-kind="io" hidden>
+      <span class="s-label" data-i18n="sensorIO">读写</span>
+      <b class="s-value" id="sensorIOValue">—</b>
+    </div>
+  </section>
+
+  <footer class="foot">
     <span class="source" id="source">
       <span class="dot"></span>
-      <span class="label" id="sourceLabel">模拟数据</span>
+      <span class="label" id="sourceLabel" data-i18n="sourceSimulated">模拟数据</span>
       <span class="sep">·</span>
-      <span class="age" id="sourceAge">每 2 秒刷新</span>
+      <span class="age" id="sourceAge" data-i18n="refreshEvery">每 2 秒刷新</span>
     </span>
     <span class="net">
       <span class="down"><span class="arrow">↓</span> <b id="netDown">0</b> <span class="unit" id="netDownUnit">KB/s</span></span>
@@ -598,35 +847,120 @@
   </footer>
 </div>
 
+<div class="panel back ps-dim-surface" id="processPanel" data-health="ok" aria-hidden="true" inert>
+  <header class="head">
+    <div class="title">
+      <span class="pulse"></span>
+      <span class="title-text" data-i18n="processTitle">活跃进程</span>
+      <span class="sort-label" id="processSort" data-i18n="processSortCpu">按 CPU 排序</span>
+    </div>
+    <button type="button" class="icon-btn" id="flipBackBtn" title="返回系统状态" aria-label="返回系统状态" data-i18n-title="flipBack" data-i18n-aria-label="flipBack">
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7.4 2.6 4 6l3.4 3.4"/>
+      </svg>
+    </button>
+  </header>
+
+  <div class="proc-cols">
+    <span></span>
+    <span data-i18n="processColumnName">进程</span>
+    <span>CPU</span>
+    <span data-i18n="processColumnMemory">内存</span>
+  </div>
+
+  <div class="proc-body">
+    <div class="proc-list" id="procList"></div>
+    <span class="proc-empty" id="procEmpty" data-i18n="processEmpty">等待 Agent 进程数据</span>
+  </div>
+
+  <footer class="foot">
+    <span class="source" id="procSource">
+      <span class="dot"></span>
+      <span class="label" id="procSourceLabel" data-i18n="sourceSimulated">模拟数据</span>
+      <span class="sep">·</span>
+      <span class="age" id="procSourceAge" data-i18n="refreshEvery">每 2 秒刷新</span>
+    </span>
+    <span class="proc-count" id="procCount"></span>
+  </footer>
+</div>
+</div>
+</div>
 
 <script src="pinshell-i18n.js"></script>
 <script>window.PS = window.PS || { lang: 'zh-Hans', locale: 'zh-Hans', languages: [], get: function (k, f) { return f; }, t: function (k, f) { return f; }, list: function (k, f) { return f || []; }, apply: function () {} };</script>
 <script>
 (() => {
   const bridge = window.pinshell || { emit() {}, on() {} };
+  const CAP = 90;
+  const SAMPLE_MS = 2000;
   const STALE_MS = 10000;
-
-  const state = {
-    cpu: 26,
-    mem: 58,
-    disk: 42,
-    cores: navigator.hardwareConcurrency || 8,
-    load: 2.1,
-    memUsed: null,
-    memTotal: 16,
-    diskUsed: null,
-    diskTotal: 460,
-    netDown: 1.2,
-    netUp: 0.2,
-    real: false,
-    lastRealAt: 0,
-    cpuTarget: 28,
-  };
+  const VERSION = '1.4.0';
+  const TAB_KEY = 'pinshell.system-monitor.tab';
+  const TABS = ['cpu', 'gpu', 'mem', 'net', 'disk'];
 
   const $ = id => document.getElementById(id);
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const hasNum = value => typeof value === 'number' && Number.isFinite(value);
+  const num = value => {
+    if (value === '' || value == null) return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  };
+  const setHidden = (el, hidden) => {
+    if (!el) return;
+    if (hidden) el.setAttribute('hidden', '');
+    else el.removeAttribute('hidden');
+  };
+
+  const flipper = $('flipper');
   const panel = $('panel');
+  const processPanel = $('processPanel');
+  const flipBtn = $('flipBtn');
+  const flipBackBtn = $('flipBackBtn');
+  const processSort = $('processSort');
+  const procList = $('procList');
+  const procEmpty = $('procEmpty');
+  const procCount = $('procCount');
+  const procSource = $('procSource');
+  const procSourceLabel = $('procSourceLabel');
+  const procSourceAge = $('procSourceAge');
   const chip = $('chip');
   const clock = $('clock');
+  const heroLabel = $('heroLabel');
+  const heroValue = $('heroValue');
+  const heroUnit = $('heroUnit');
+  const heroAlt = $('heroAlt');
+  const heroMeta = $('heroMeta');
+  const chartEl = $('chart');
+  const svg = $('chartSvg');
+  const gridLines = Array.from(svg.querySelectorAll('.grid line'));
+  const areaPath = $('areaPath');
+  const linePath = $('linePath');
+  const lineAltPath = $('lineAltPath');
+  const crosshair = $('crosshair');
+  const hoverDot = $('hoverDot');
+  const hoverAltDot = $('hoverAltDot');
+  const nowDot = $('nowDot');
+  const axisMax = $('axisMax');
+  const chartEmptyEl = $('chartEmpty');
+  const chartTip = $('chartTip');
+  const tabsEl = document.querySelector('.tabs');
+  const tabEls = Array.from(document.querySelectorAll('.tab'));
+  const miniEls = {};
+  tabEls.forEach(button => { miniEls[button.dataset.tab] = button.querySelector('.mini'); });
+  const detail = $('detail');
+  const topProc = $('topProc');
+  const topProcessLabel = $('topProcessLabel');
+  const topProcItems = $('topProcItems');
+  const sensors = $('sensors');
+  const sensorTemp = $('sensorTemp');
+  const sensorTempValue = $('sensorTempValue');
+  const sensorFan = $('sensorFan');
+  const sensorFanValue = $('sensorFanValue');
+  const sensorBattery = $('sensorBattery');
+  const sensorBatteryValue = $('sensorBatteryValue');
+  const sensorIO = $('sensorIO');
+  const sensorIOValue = $('sensorIOValue');
   const source = $('source');
   const sourceLabel = $('sourceLabel');
   const sourceAge = $('sourceAge');
@@ -635,229 +969,1230 @@
   const netUpEl = $('netUp');
   const netUpUnit = $('netUpUnit');
 
-  const els = {};
-  for (const key of ['cpu', 'mem', 'disk']) {
-    const metric = $('metric-' + key);
-    els[key] = {
-      metric,
-      fill: metric.querySelector('[data-fill]'),
-      ring: metric.querySelector('[data-ring]'),
-      values: metric.querySelectorAll('[data-value]'),
-      details: metric.querySelectorAll('[data-detail]'),
+  function emptyData() {
+    return {
+      cpu: null, gpu: null, mem: null,
+      memUsed: null, memTotal: null, memPressure: null,
+      swapUsed: null, swapTotal: null,
+      disk: null, diskUsed: null, diskTotal: null,
+      diskRead: null, diskWrite: null,
+      netDown: null, netUp: null,
+      temp: null, gpuTemp: null, fan: null,
+      cores: null, load: null,
+      battery: null, topCPU: [], topMem: []
     };
   }
 
-  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-  const toNumber = value => {
-    const number = Number(value);
-    return Number.isFinite(number) ? number : null;
+  const state = {
+    mode: 'demo',
+    data: emptyData(),
+    seen: new Set(),
+    samples: [],
+    tab: 'cpu',
+    lastRealAt: 0,
+    staleDemo: false,
+    hover: -1,
+    chartW: 0,
+    chartH: 0,
+    chart: null,
+    flipped: false
   };
-  const pick = (data, keys) => {
-    for (const key of keys) {
-      const value = toNumber(data[key]);
-      if (value !== null) return value;
-    }
-    return null;
-  };
-  const fmtSize = value => value >= 100 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, '');
-  const fmtRate = mbps => {
+
+  const DEMO_APPS = ['WindowServer', 'Safari', 'Xcode', 'Terminal', 'Photos', 'mds_stores', 'kernel_task', 'Chrome'];
+
+  /* ── 格式化 ─────────────────────────────────────────────── */
+  function fmtSize(value) {
+    if (!hasNum(value)) return '—';
+    return value >= 100 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, '');
+  }
+  function fmtPercent(value) {
+    return hasNum(value) ? String(Math.round(value)) + '%' : '—';
+  }
+  function fmtTemp(value) {
+    return hasNum(value) ? Math.round(value) + '°C' : '—';
+  }
+  function fmtFan(value) {
+    if (!hasNum(value)) return '—';
+    return value >= 1000 ? (value / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(Math.round(value));
+  }
+  function fmtRate(mbps) {
+    if (!hasNum(mbps)) return { value: '—', unit: '' };
     if (mbps >= 1) {
       const digits = mbps >= 10 ? 0 : 1;
       return { value: mbps.toFixed(digits).replace(/\.0$/, ''), unit: 'MB/s' };
     }
-    return { value: String(Math.max(0, Math.round(mbps * 1024))), unit: 'KB/s' };
-  };
-
-  function renderMetric(key) {
-    const percent = clamp(state[key], 0, 100);
-    const rounded = Math.round(percent);
-    const el = els[key];
-    el.fill.style.width = percent + '%';
-    el.fill.classList.toggle('zero', rounded <= 0);
-    el.ring.style.strokeDashoffset = String(100 - percent);
-    el.values.forEach(node => { node.textContent = String(rounded); });
-    el.metric.classList.toggle('hot', rounded >= 85);
+    return { value: String(Math.round(mbps * 1024)), unit: 'KB/s' };
+  }
+  function fmtRateFull(mbps) {
+    const rate = fmtRate(mbps);
+    return rate.unit ? rate.value + ' ' + rate.unit : rate.value;
+  }
+  function fmtRateCompact(mbps) {
+    if (!hasNum(mbps)) return '—';
+    if (mbps <= 0) return '0';
+    if (mbps >= 1) {
+      const value = mbps >= 10 ? String(Math.round(mbps)) : String(Number(mbps.toFixed(1)));
+      return value + 'M';
+    }
+    return String(Math.round(mbps * 1024)) + 'K';
+  }
+  function ratePair(first, second) {
+    const factor = Math.max(first, second) >= 1 ? 1 : 1024;
+    const unit = factor === 1 ? 'MB/s' : 'KB/s';
+    const shape = value => {
+      const scaled = value * factor;
+      if (scaled >= 10) return String(Math.round(scaled));
+      if (scaled >= 1) return String(Number(scaled.toFixed(1)));
+      return String(Number(scaled.toFixed(2)));
+    };
+    return { first: shape(first), second: shape(second), unit };
+  }
+  function fmtMemory(mb) {
+    if (!hasNum(mb)) return '—';
+    return mb >= 1024 ? (mb / 1024).toFixed(1).replace(/\.0$/, '') + ' GB' : Math.round(mb) + ' MB';
+  }
+  function fmtDuration(minutes) {
+    const total = Math.max(0, Math.round(minutes));
+    const hours = Math.floor(total / 60);
+    const mins = total % 60;
+    return hours ? hours + 'h' + String(mins).padStart(2, '0') + 'm' : mins + 'm';
   }
 
-  function renderDetails() {
-    const setDetail = (key, text) => {
-      els[key].details.forEach(node => { node.textContent = text; });
+  /* ── Demo 模拟器 ────────────────────────────────────────── */
+  function resetDemoData() {
+    state.data = emptyData();
+    Object.assign(state.data, {
+      cpu: 26, gpu: 14, mem: 58,
+      memTotal: 16, memUsed: 9.3, memPressure: 'normal', swapUsed: 0, swapTotal: 2,
+      disk: 42, diskTotal: 460, diskUsed: 196,
+      diskRead: 0.6, diskWrite: 0.2,
+      netDown: 1.2, netUp: 0.2,
+      temp: 46, gpuTemp: 44, fan: 1200,
+      cores: navigator.hardwareConcurrency || 10, load: 2.1,
+      battery: { level: 82, charging: true, watts: 28, minutesLeft: 96 },
+      topCPU: [], topMem: []
+    });
+  }
+
+  function updateDemoTop() {
+    const data = state.data;
+    const totalMB = (data.memTotal || 16) * 1024;
+    const usedMB = totalMB * (data.mem ?? 58) / 100;
+    const base = Math.max(4, data.cpu ?? 20);
+    const names = DEMO_APPS.slice();
+    for (let index = names.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(Math.random() * (index + 1));
+      [names[index], names[swap]] = [names[swap], names[index]];
+    }
+    const cpuShares = [0.34, 0.22, 0.14, 0.09, 0.06, 0.04];
+    const memShares = [0.24, 0.17, 0.12, 0.08, 0.06, 0.045];
+    const processes = names.slice(0, 6).map((name, index) => ({
+      name,
+      cpu: Math.max(0.6, base * cpuShares[index] + (Math.random() - 0.5) * 2.5),
+      memory: Math.max(90, usedMB * memShares[index] + (Math.random() - 0.5) * 100)
+    }));
+    data.topCPU = processes
+      .slice()
+      .sort((a, b) => b.cpu - a.cpu)
+      .map(item => ({ name: item.name, value: item.cpu }));
+    data.topMem = processes
+      .slice()
+      .sort((a, b) => b.memory - a.memory)
+      .map(item => ({ name: item.name, value: item.memory }));
+  }
+
+  function simulateStep() {
+    const data = state.data;
+    const cpu = data.cpu ?? 26;
+    const target = Math.random() < 0.12 ? 62 + Math.random() * 30 : 12 + Math.random() * 32;
+    data.cpu = clamp(cpu + (target - cpu) * 0.5 + (Math.random() - 0.5) * 7, 2, 98);
+
+    const gpu = data.gpu ?? 14;
+    const gpuTarget = 8 + data.cpu * 0.35 + (Math.random() < 0.08 ? 30 : 0) + Math.random() * 10;
+    data.gpu = clamp(gpu + (gpuTarget - gpu) * 0.3 + (Math.random() - 0.5) * 4, 0, 100);
+
+    data.mem = clamp((data.mem ?? 58) + (Math.random() - 0.5) * 2.6, 40, 84);
+    data.memTotal = 16;
+    data.memUsed = data.mem * data.memTotal / 100;
+    data.memPressure = data.mem >= 90 ? 'critical' : data.mem >= 80 ? 'warning' : 'normal';
+    data.swapUsed = data.mem >= 82 ? 0.3 + Math.random() * 0.5 : 0;
+    data.swapTotal = 2;
+
+    data.disk = clamp((data.disk ?? 42) + (Math.random() - 0.5) * 0.05, 41.5, 43.5);
+    data.diskTotal = 460;
+    data.diskUsed = data.disk * data.diskTotal / 100;
+    data.diskRead = Math.random() < 0.12 ? 8 + Math.random() * 42 : 0.1 + Math.random() * 2.2;
+    data.diskWrite = Math.random() < 0.1 ? 4 + Math.random() * 22 : 0.05 + Math.random() * 1.1;
+
+    data.netDown = Math.random() < 0.18 ? 2.5 + Math.random() * 7 : 0.15 + Math.random() * 1.6;
+    data.netUp = 0.04 + Math.random() * (data.netDown < 1 ? 0.2 : 0.7);
+
+    data.temp = clamp(37 + data.cpu * 0.27 + data.gpu * 0.08 + (Math.random() - 0.5) * 2, 34, 96);
+    data.gpuTemp = clamp(data.temp - 2 + (Math.random() - 0.5) * 2, 32, 96);
+    data.fan = Math.round((1150 + Math.max(0, data.temp - 52) * 95 + (Math.random() - 0.5) * 40) / 10) * 10;
+
+    data.cores = data.cores || navigator.hardwareConcurrency || 10;
+    data.load = Math.max(0.1, data.cpu / 100 * data.cores * (0.7 + Math.random() * 0.5));
+    if (!data.battery) data.battery = { level: 82, charging: true, watts: 28, minutesLeft: 96 };
+
+    updateDemoTop();
+  }
+
+  function pushSample(time) {
+    const data = state.data;
+    const demo = state.mode === 'demo';
+    state.samples.push({
+      t: time,
+      cpu: hasNum(data.cpu) ? data.cpu : null,
+      gpu: (demo || state.seen.has('gpu')) && hasNum(data.gpu) ? data.gpu : null,
+      mem: hasNum(data.mem) ? data.mem : null,
+      netDown: hasNum(data.netDown) ? data.netDown : null,
+      netUp: hasNum(data.netUp) ? data.netUp : null,
+      disk: hasNum(data.disk) ? data.disk : null,
+      diskRead: (demo || state.seen.has('diskRead')) && hasNum(data.diskRead) ? data.diskRead : null,
+      diskWrite: (demo || state.seen.has('diskWrite')) && hasNum(data.diskWrite) ? data.diskWrite : null
+    });
+    if (state.samples.length > CAP) state.samples.shift();
+  }
+
+  function seedDemoHistory() {
+    state.samples = [];
+    for (let index = CAP - 1; index >= 0; index -= 1) {
+      simulateStep();
+      pushSample(Date.now() - index * SAMPLE_MS);
+    }
+  }
+
+  function startDemo() {
+    const wasLive = state.mode === 'live';
+    state.mode = 'demo';
+    state.seen.clear();
+    resetDemoData();
+    seedDemoHistory();
+    state.lastRealAt = 0;
+    state.hover = -1;
+    panel.dataset.mode = 'demo';
+    if (wasLive) state.staleDemo = true;
+    hideHover();
+    renderAll();
+  }
+
+  /* ── 事件解析 ───────────────────────────────────────────── */
+  function parseProcesses(list, valueKey) {
+    if (!Array.isArray(list)) return null;
+    const out = [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const name = typeof item.name === 'string'
+        ? item.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40)
+        : '';
+      if (!name) continue;
+      const value = num(item[valueKey]);
+      if (value === null) continue;
+      out.push({ name, value: clamp(value, 0, valueKey === 'cpu' ? 100 : 1000000) });
+    }
+    if (!out.length) return null;
+    return out.sort((a, b) => b.value - a.value).slice(0, 8);
+  }
+
+  function parseStats(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const patch = {};
+    const seen = new Set();
+    let touched = false;
+    let primary = false;
+    const set = (key, value, isPrimary) => {
+      if (value == null) return;
+      patch[key] = value;
+      seen.add(key);
+      touched = true;
+      if (isPrimary) primary = true;
+    };
+    const setNum = (key, value, min, max, isPrimary) => {
+      const parsed = num(value);
+      if (parsed === null) return;
+      set(key, clamp(parsed, min, max), isPrimary);
     };
 
-    setDetail('cpu', PS.t('cpuDetail', '{cores} 核 · 负载 {load}', {
-      cores: state.cores,
-      load: state.load.toFixed(2)
-    }));
+    setNum('cpu', raw.cpu, 0, 100, true);
+    setNum('gpu', raw.gpu, 0, 100, true);
+    setNum('mem', raw.memory, 0, 100, true);
+    setNum('memUsed', raw.memUsed, 0, 1000000, true);
+    setNum('memTotal', raw.memTotal, 0.1, 1000000, true);
 
-    const memUsed = state.memUsed ?? state.mem * state.memTotal / 100;
-    setDetail('mem', `${fmtSize(memUsed)} / ${fmtSize(state.memTotal)} GB`);
+    if (typeof raw.memPressure === 'string') {
+      const pressure = raw.memPressure.trim().toLowerCase();
+      if (pressure === 'normal' || pressure === 'warning' || pressure === 'critical') {
+        set('memPressure', pressure, false);
+      }
+    }
+    setNum('swapUsed', raw.swapUsed, 0, 1000000, false);
+    setNum('swapTotal', raw.swapTotal, 0, 1000000, false);
 
-    const diskUsed = state.diskUsed ?? state.disk * state.diskTotal / 100;
-    setDetail('disk', `${fmtSize(diskUsed)} / ${fmtSize(state.diskTotal)} GB`);
+    setNum('disk', raw.disk, 0, 100, true);
+    setNum('diskUsed', raw.diskUsed, 0, 10000000, true);
+    setNum('diskTotal', raw.diskTotal, 0.1, 10000000, true);
+    setNum('diskRead', raw.diskRead, 0, 100000, true);
+    setNum('diskWrite', raw.diskWrite, 0, 100000, true);
 
-    const down = fmtRate(state.netDown);
-    const up = fmtRate(state.netUp);
-    netDownEl.textContent = down.value;
-    netDownUnit.textContent = down.unit;
-    netUpEl.textContent = up.value;
-    netUpUnit.textContent = up.unit;
+    setNum('netDown', raw.netDown, 0, 1000000, true);
+    setNum('netUp', raw.netUp, 0, 1000000, true);
+
+    setNum('temp', raw.temp, -20, 150, false);
+    setNum('gpuTemp', raw.gpuTemp, -20, 150, false);
+    setNum('fan', raw.fan, 0, 30000, false);
+    setNum('cores', raw.cores, 1, 256, false);
+    setNum('load', raw.load, 0, 10000, false);
+
+    const battery = raw.battery;
+    if (battery && typeof battery === 'object' && !Array.isArray(battery)) {
+      const level = num(battery.level);
+      if (level !== null) {
+        const watts = num(battery.watts);
+        const minutes = num(battery.minutesLeft);
+        patch.battery = {
+          level: clamp(level, 0, 100),
+          charging: battery.charging === true,
+          watts: watts === null ? null : clamp(watts, 0, 500),
+          minutesLeft: minutes === null ? null : clamp(minutes, 0, 100000)
+        };
+        seen.add('battery');
+        touched = true;
+      }
+    }
+
+    const topCPU = parseProcesses(raw.topCPU, 'cpu');
+    if (topCPU) {
+      patch.topCPU = topCPU;
+      seen.add('topCPU');
+      touched = true;
+    }
+    const topMem = parseProcesses(raw.topMem, 'memory');
+    if (topMem) {
+      patch.topMem = topMem;
+      seen.add('topMem');
+      touched = true;
+    }
+
+    return touched ? { patch, seen, primary } : null;
   }
 
+  function normalizeData() {
+    const data = state.data;
+    if (!hasNum(data.mem) && hasNum(data.memUsed) && hasNum(data.memTotal) && data.memTotal > 0) {
+      data.mem = clamp(data.memUsed / data.memTotal * 100, 0, 100);
+    }
+    if (!hasNum(data.memUsed) && hasNum(data.mem) && hasNum(data.memTotal)) {
+      data.memUsed = data.mem * data.memTotal / 100;
+    }
+    if (!hasNum(data.disk) && hasNum(data.diskUsed) && hasNum(data.diskTotal) && data.diskTotal > 0) {
+      data.disk = clamp(data.diskUsed / data.diskTotal * 100, 0, 100);
+    }
+    if (!hasNum(data.diskUsed) && hasNum(data.disk) && hasNum(data.diskTotal)) {
+      data.diskUsed = data.disk * data.diskTotal / 100;
+    }
+    if (!hasNum(data.cores) && state.mode === 'demo') {
+      data.cores = navigator.hardwareConcurrency || null;
+    }
+  }
+
+  function enterLive() {
+    state.mode = 'live';
+    state.data = emptyData();
+    state.seen.clear();
+    state.samples = [];
+    state.lastRealAt = Date.now();
+    state.staleDemo = false;
+    state.hover = -1;
+    panel.dataset.mode = 'live';
+    hideHover();
+  }
+
+  function applyPatch(patch) {
+    Object.assign(state.data, patch);
+    if (patch.battery) state.data.battery = { ...patch.battery };
+    if (hasNum(state.data.cores)) state.data.cores = Math.round(state.data.cores);
+    normalizeData();
+  }
+
+  bridge.on('system:stats', raw => {
+    const parsed = parseStats(raw);
+    if (!parsed) return;
+    if (state.mode === 'demo') {
+      if (!parsed.primary) return;
+      enterLive();
+    }
+    applyPatch(parsed.patch);
+    parsed.seen.forEach(key => state.seen.add(key));
+    state.lastRealAt = Date.now();
+    state.staleDemo = false;
+    if (!state.samples.length) pushSample(state.lastRealAt);
+    ensureTabAvailable();
+    renderAll();
+  });
+
+  /* ── 可用性 ─────────────────────────────────────────────── */
+  function tabLabel(tab) {
+    if (tab === 'cpu') return 'CPU';
+    if (tab === 'gpu') return 'GPU';
+    if (tab === 'mem') return PS.t('tabMem', '内存');
+    if (tab === 'net') return PS.t('tabNet', '网络');
+    return PS.t('tabDisk', '磁盘');
+  }
+  function showGpuTab() {
+    return state.mode === 'demo' || state.seen.has('gpu');
+  }
+  function tempShown() {
+    return (state.mode === 'demo' || state.seen.has('temp')) && hasNum(state.data.temp);
+  }
+  function gpuTempShown() {
+    return (state.mode === 'demo' || state.seen.has('gpuTemp')) && hasNum(state.data.gpuTemp);
+  }
+  function fanShown() {
+    return (state.mode === 'demo' || state.seen.has('fan')) && hasNum(state.data.fan) && state.data.fan > 0;
+  }
+  function ioShown() {
+    const data = state.data;
+    return (state.mode === 'demo' || state.seen.has('diskRead') || state.seen.has('diskWrite'))
+      && (hasNum(data.diskRead) || hasNum(data.diskWrite));
+  }
+  function batteryShown() {
+    const battery = state.data.battery;
+    return (state.mode === 'demo' || state.seen.has('battery'))
+      && battery && hasNum(battery.level);
+  }
+  function topShown(key) {
+    return state.mode === 'demo' || state.seen.has(key);
+  }
+  function pressureText(pressure) {
+    if (pressure === 'critical') return PS.t('pressureCritical', '压力紧张');
+    if (pressure === 'warning') return PS.t('pressureWarning', '压力偏高');
+    if (pressure === 'normal') return PS.t('pressureNormal', '压力正常');
+    return '';
+  }
+
+  function seriesValues(key) {
+    return state.samples.map(sample => hasNum(sample[key]) ? sample[key] : null);
+  }
+  function statsOf(values) {
+    const valid = values.filter(hasNum);
+    if (!valid.length) return null;
+    let peak = -Infinity;
+    let sum = 0;
+    for (const value of valid) {
+      if (value > peak) peak = value;
+      sum += value;
+    }
+    return { peak, avg: sum / valid.length };
+  }
+  function buildSeries() {
+    if (state.tab === 'cpu') {
+      return [{ key: 'cpu', label: 'CPU', values: seriesValues('cpu'), area: true, percent: true }];
+    }
+    if (state.tab === 'gpu') {
+      return [{ key: 'gpu', label: 'GPU', values: seriesValues('gpu'), area: true, percent: true }];
+    }
+    if (state.tab === 'mem') {
+      return [{ key: 'mem', label: tabLabel('mem'), values: seriesValues('mem'), area: true, percent: true }];
+    }
+    if (state.tab === 'net') {
+      return [
+        { key: 'netDown', label: PS.t('seriesDown', '下行'), values: seriesValues('netDown'), area: true, percent: false },
+        { key: 'netUp', label: PS.t('seriesUp', '上行'), values: seriesValues('netUp'), area: false, percent: false }
+      ];
+    }
+    if (ioShown()) {
+      return [
+        { key: 'diskRead', label: PS.t('seriesRead', '读'), values: seriesValues('diskRead'), area: true, percent: false },
+        { key: 'diskWrite', label: PS.t('seriesWrite', '写'), values: seriesValues('diskWrite'), area: false, percent: false }
+      ];
+    }
+    return [{ key: 'disk', label: tabLabel('disk'), values: seriesValues('disk'), area: true, percent: true }];
+  }
+
+  /* ── 渲染：header / tabs / hero / detail ────────────────── */
   function renderHealth() {
-    const peak = Math.max(state.cpu, state.mem, state.disk);
-    const health = peak >= 85 ? 'high' : peak >= 70 ? 'busy' : 'ok';
-    if (panel.dataset.health !== health) panel.dataset.health = health;
+    const data = state.data;
+    const cpu = data.cpu ?? 0;
+    const gpu = data.gpu ?? 0;
+    const mem = data.mem ?? 0;
+    const disk = data.disk ?? 0;
+    const temp = data.temp ?? 0;
+    const pressure = data.memPressure;
+    let health = 'ok';
+    if (cpu >= 85 || gpu >= 85 || mem >= 90 || disk >= 90 || pressure === 'critical' || temp >= 85) {
+      health = 'high';
+    } else if (cpu >= 70 || gpu >= 70 || mem >= 80 || pressure === 'warning' || temp >= 72) {
+      health = 'busy';
+    }
+    panel.dataset.health = health;
+    processPanel.dataset.health = health;
     chip.textContent = health === 'high'
       ? PS.t('healthHigh', '紧张')
       : health === 'busy' ? PS.t('healthBusy', '繁忙') : PS.t('healthOk', '流畅');
   }
 
+  function setMini(tab, text) {
+    if (miniEls[tab]) miniEls[tab].textContent = text;
+  }
+
+  function renderTabs() {
+    const data = state.data;
+    tabEls.forEach(button => {
+      if (button.dataset.tab === 'gpu') setHidden(button, !showGpuTab());
+    });
+    setMini('cpu', hasNum(data.cpu) ? Math.round(data.cpu) + '%' : '—');
+    setMini('gpu', hasNum(data.gpu) ? Math.round(data.gpu) + '%' : '—');
+    setMini('mem', hasNum(data.mem) ? Math.round(data.mem) + '%' : '—');
+    setMini('net', hasNum(data.netDown) ? '↓' + fmtRateCompact(data.netDown) : '—');
+    setMini('disk', ioShown()
+      ? fmtRateCompact((data.diskRead ?? 0) + (data.diskWrite ?? 0))
+      : (hasNum(data.disk) ? Math.round(data.disk) + '%' : '—'));
+    tabEls.forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.tab === state.tab));
+    });
+  }
+
+  function renderHero() {
+    const data = state.data;
+    heroLabel.textContent = tabLabel(state.tab);
+    heroAlt.textContent = '';
+
+    if (state.tab === 'cpu' || state.tab === 'gpu' || state.tab === 'mem') {
+      const value = data[state.tab];
+      heroValue.textContent = hasNum(value) ? String(Math.round(value)) : '—';
+      heroUnit.textContent = hasNum(value) ? '%' : '';
+      const stats = statsOf(seriesValues(state.tab));
+      heroMeta.textContent = stats
+        ? PS.t('peakLabel', '峰值') + ' ' + fmtPercent(stats.peak) + ' · ' + PS.t('avgLabel', '均值') + ' ' + fmtPercent(stats.avg)
+        : '';
+      return;
+    }
+
+    if (state.tab === 'net') {
+      if (hasNum(data.netDown)) {
+        const rate = fmtRate(data.netDown);
+        heroValue.textContent = rate.value;
+        heroUnit.textContent = rate.unit;
+      } else {
+        heroValue.textContent = '—';
+        heroUnit.textContent = '';
+      }
+      heroAlt.textContent = hasNum(data.netUp) ? '↑ ' + fmtRateFull(data.netUp) : '';
+      const stats = statsOf(seriesValues('netDown'));
+      const pair = stats ? ratePair(stats.peak, stats.avg) : null;
+      heroMeta.textContent = pair
+        ? PS.t('peakLabel', '峰值') + ' ↓ ' + pair.first + ' · ' + PS.t('avgLabel', '均值') + ' ↓ ' + pair.second + ' ' + pair.unit
+        : '';
+      return;
+    }
+
+    if (ioShown()) {
+      const read = data.diskRead ?? 0;
+      const write = data.diskWrite ?? 0;
+      const combined = fmtRate(read + write);
+      heroValue.textContent = combined.value;
+      heroUnit.textContent = combined.unit;
+      const readValues = seriesValues('diskRead');
+      const writeValues = seriesValues('diskWrite');
+      const totals = readValues.map((value, index) => {
+        const other = writeValues[index];
+        return hasNum(value) || hasNum(other) ? (value ?? 0) + (other ?? 0) : null;
+      });
+      const stats = statsOf(totals);
+      heroMeta.textContent = stats
+        ? PS.t('peakLabel', '峰值') + ' ' + fmtRateFull(stats.peak) + ' · ' + PS.t('avgLabel', '均值') + ' ' + fmtRateFull(stats.avg)
+        : '';
+      return;
+    }
+
+    heroValue.textContent = hasNum(data.disk) ? String(Math.round(data.disk)) : '—';
+    heroUnit.textContent = hasNum(data.disk) ? '%' : '';
+    const stats = statsOf(seriesValues('disk'));
+    heroMeta.textContent = stats
+      ? PS.t('peakLabel', '峰值') + ' ' + fmtPercent(stats.peak) + ' · ' + PS.t('avgLabel', '均值') + ' ' + fmtPercent(stats.avg)
+      : '';
+  }
+
+  function renderDetail() {
+    const data = state.data;
+    let text = '—';
+    if (state.tab === 'cpu') {
+      const parts = [];
+      if (hasNum(data.cores)) parts.push(PS.t('coresLabel', '{cores} 核', { cores: data.cores }));
+      if (hasNum(data.load)) parts.push(PS.t('loadLabel', '负载 {load}', { load: data.load.toFixed(2) }));
+      if (tempShown()) parts.push(PS.t('tempLabel', '温度 {value}', { value: fmtTemp(data.temp) }));
+      if (parts.length) text = parts.join(' · ');
+    } else if (state.tab === 'gpu') {
+      const parts = [];
+      if (gpuTempShown()) parts.push(PS.t('tempLabel', '温度 {value}', { value: fmtTemp(data.gpuTemp) }));
+      if (fanShown()) parts.push(PS.t('fanLabel', '风扇 {rpm}', { rpm: fmtFan(data.fan) + ' rpm' }));
+      if (parts.length) text = parts.join(' · ');
+    } else if (state.tab === 'mem') {
+      const parts = [];
+      if (hasNum(data.memUsed) && hasNum(data.memTotal)) {
+        parts.push(fmtSize(data.memUsed) + ' / ' + fmtSize(data.memTotal) + ' GB');
+      }
+      if (data.memPressure) parts.push(pressureText(data.memPressure));
+      if (hasNum(data.swapUsed) && data.swapUsed > 0.05) {
+        parts.push(PS.t('swapLabel', '交换 {used}', { used: fmtSize(data.swapUsed) + ' GB' }));
+      }
+      if (parts.length) text = parts.join(' · ');
+    } else if (state.tab === 'net') {
+      const parts = [];
+      if (hasNum(data.netDown)) parts.push('↓ ' + fmtRateFull(data.netDown));
+      if (hasNum(data.netUp)) parts.push('↑ ' + fmtRateFull(data.netUp));
+      if (parts.length) text = parts.join(' · ');
+    } else {
+      const parts = [];
+      if (hasNum(data.diskUsed) && hasNum(data.diskTotal)) {
+        parts.push(fmtSize(data.diskUsed) + ' / ' + fmtSize(data.diskTotal) + ' GB');
+      }
+      if (ioShown()) {
+        parts.push(PS.t('seriesRead', '读') + ' ' + fmtRateFull(data.diskRead ?? 0));
+        parts.push(PS.t('seriesWrite', '写') + ' ' + fmtRateFull(data.diskWrite ?? 0));
+      }
+      if (parts.length) text = parts.join(' · ');
+    }
+    detail.textContent = text;
+  }
+
+  function renderTop() {
+    const data = state.data;
+    let list = null;
+    let kind = null;
+    if (state.tab === 'cpu' && topShown('topCPU')) {
+      list = data.topCPU;
+      kind = 'cpu';
+    } else if (state.tab === 'mem' && topShown('topMem')) {
+      list = data.topMem;
+      kind = 'mem';
+    }
+    if (!list || !list.length) {
+      setHidden(topProc, true);
+      return;
+    }
+    setHidden(topProc, false);
+    topProcessLabel.textContent = PS.t('topProcessLabel', '占用最高');
+    topProcItems.textContent = list.slice(0, 2).map(item => (
+      item.name + ' ' + (kind === 'mem' ? fmtMemory(item.value) : Math.round(item.value) + '%')
+    )).join(' · ');
+    topProcItems.title = list.map(item => (
+      item.name + ' ' + (kind === 'mem' ? fmtMemory(item.value) : Math.round(item.value) + '%')
+    )).join('\n');
+  }
+
+  function renderSensors() {
+    const data = state.data;
+    const showTemp = tempShown();
+    setHidden(sensorTemp, !showTemp);
+    if (showTemp) {
+      sensorTempValue.textContent = fmtTemp(data.temp);
+      sensorTempValue.className = 's-value' + (data.temp >= 80 ? ' bad' : data.temp >= 68 ? ' warn' : '');
+    }
+
+    const showFan = fanShown();
+    setHidden(sensorFan, !showFan);
+    if (showFan) {
+      sensorFanValue.textContent = fmtFan(data.fan) + ' rpm';
+      sensorFanValue.className = 's-value';
+    }
+
+    const showBattery = batteryShown();
+    setHidden(sensorBattery, !showBattery);
+    if (showBattery) {
+      const battery = data.battery;
+      const level = Math.round(battery.level);
+      let status = '';
+      let short = '';
+      if (battery.charging && level >= 100) {
+        status = PS.t('full', '已充满');
+        short = status;
+      } else if (battery.charging) {
+        status = hasNum(battery.watts)
+          ? PS.t('chargingWithWatts', '充电 {watts}', { watts: Math.round(battery.watts) + 'W' })
+          : PS.t('charging', '充电');
+        short = hasNum(battery.watts) ? Math.round(battery.watts) + 'W' : PS.t('charging', '充电');
+      } else if (hasNum(battery.minutesLeft)) {
+        status = PS.t('timeLeft', '剩余 {time}', { time: fmtDuration(battery.minutesLeft) });
+        short = fmtDuration(battery.minutesLeft);
+      }
+      sensorBatteryValue.textContent = level + '%' + (short ? ' · ' + short : '');
+      sensorBatteryValue.className = 's-value' + (level <= 15 ? ' bad' : level <= 30 ? ' warn' : '');
+      sensorBattery.title = PS.t('batteryTitle', '电池 {text}', {
+        text: level + '%' + (status ? ' · ' + status : '')
+      });
+    }
+
+    const showIO = ioShown();
+    setHidden(sensorIO, !showIO);
+    if (showIO) {
+      const read = hasNum(data.diskRead) ? fmtRateCompact(data.diskRead) : '—';
+      const write = hasNum(data.diskWrite) ? fmtRateCompact(data.diskWrite) : '—';
+      sensorIOValue.textContent = read + '/' + write;
+      sensorIOValue.className = 's-value';
+      sensorIO.title = PS.t('sensorIOTitle', '读 {read} · 写 {write}', {
+        read: fmtRateFull(data.diskRead ?? 0),
+        write: fmtRateFull(data.diskWrite ?? 0)
+      });
+    }
+
+    setHidden(sensors, !(showTemp || showFan || showBattery || showIO));
+  }
+
+  function setRate(valueEl, unitEl, value) {
+    const rate = fmtRate(value);
+    valueEl.textContent = rate.value;
+    unitEl.textContent = rate.unit;
+  }
+
+  function renderFooter() {
+    const data = state.data;
+    const netVisible = state.mode === 'demo' || state.seen.has('netDown') || state.seen.has('netUp');
+    setRate(netDownEl, netDownUnit, netVisible ? data.netDown : null);
+    setRate(netUpEl, netUpUnit, netVisible ? data.netUp : null);
+  }
+
   function renderSource() {
-    const live = state.real;
-    source.classList.toggle('live', live);
-    sourceLabel.textContent = live
-      ? PS.t('sourceLive', '实时数据')
-      : PS.t('sourceSimulated', '模拟数据');
+    const live = state.mode === 'live';
+    const label = live ? PS.t('sourceLive', '实时') : PS.t('sourceSimulated', '模拟数据');
+    const hint = !live && state.staleDemo
+      ? PS.t('staleHint', 'Agent 超过 10 秒未推送，已切回模拟数据')
+      : '';
+    let age = PS.t('refreshEvery', '每 2 秒刷新');
     if (live) {
       const seconds = Math.max(0, Math.round((Date.now() - state.lastRealAt) / 1000));
-      sourceAge.textContent = seconds <= 0
+      age = seconds <= 0
         ? PS.t('ageJustNow', '刚刚')
         : PS.t('ageSeconds', '{seconds} 秒前', { seconds });
+    }
+    [
+      { root: source, labelEl: sourceLabel, ageEl: sourceAge },
+      { root: procSource, labelEl: procSourceLabel, ageEl: procSourceAge }
+    ].forEach(entry => {
+      entry.root.classList.toggle('live', live);
+      entry.root.title = hint;
+      entry.labelEl.textContent = label;
+      entry.ageEl.textContent = age;
+    });
+  }
+
+  /* ── 背面：活跃进程 ─────────────────────────────────────── */
+  function processRows() {
+    const map = new Map();
+    const add = (list, key) => {
+      for (const item of list || []) {
+        if (!item || !item.name) continue;
+        const row = map.get(item.name) || { name: item.name, cpu: null, mem: null };
+        row[key] = hasNum(item.value) ? item.value : null;
+        map.set(item.name, row);
+      }
+    };
+    add(state.data.topCPU, 'cpu');
+    add(state.data.topMem, 'mem');
+    const rows = Array.from(map.values());
+    const byCpu = rows.some(row => hasNum(row.cpu));
+    rows.sort((a, b) => byCpu
+      ? (b.cpu ?? -1) - (a.cpu ?? -1) || (b.mem ?? -1) - (a.mem ?? -1)
+      : (b.mem ?? -1) - (a.mem ?? -1));
+    return { rows, byCpu };
+  }
+
+  function renderProcessList() {
+    const { rows, byCpu } = processRows();
+    setHidden(processSort, !rows.length);
+    processSort.textContent = byCpu
+      ? PS.t('processSortCpu', '按 CPU 排序')
+      : PS.t('processSortMemory', '按内存排序');
+    procCount.textContent = rows.length
+      ? PS.t('processCount', '共 {count} 个', { count: rows.length })
+      : '';
+    procList.textContent = '';
+    rows.forEach((row, index) => {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'proc-row';
+
+      const rank = document.createElement('span');
+      rank.className = 'proc-rank';
+      rank.textContent = String(index + 1);
+
+      const name = document.createElement('span');
+      name.className = 'proc-name';
+      name.textContent = row.name;
+      name.title = row.name;
+
+      const cpu = document.createElement('b');
+      cpu.className = 'proc-cpu';
+      cpu.textContent = hasNum(row.cpu) ? Math.round(row.cpu) + '%' : '—';
+
+      const mem = document.createElement('span');
+      mem.className = 'proc-mem';
+      mem.textContent = hasNum(row.mem) ? fmtMemory(row.mem) : '—';
+
+      rowEl.appendChild(rank);
+      rowEl.appendChild(name);
+      rowEl.appendChild(cpu);
+      rowEl.appendChild(mem);
+      procList.appendChild(rowEl);
+    });
+    setHidden(procEmpty, rows.length > 0);
+  }
+
+  function setFlipped(next, moveFocus) {
+    const target = Boolean(next);
+    if (state.flipped === target) return;
+    state.flipped = target;
+    flipper.classList.toggle('flipped', target);
+    panel.setAttribute('aria-hidden', target ? 'true' : 'false');
+    processPanel.setAttribute('aria-hidden', target ? 'false' : 'true');
+    if (target) {
+      panel.setAttribute('inert', '');
+      processPanel.removeAttribute('inert');
+      state.hover = -1;
+      hideHover();
+      renderProcessList();
+      if (moveFocus) flipBackBtn.focus({ preventScroll: true });
     } else {
-      sourceAge.textContent = PS.t('refreshEvery', '每 2 秒刷新');
+      processPanel.setAttribute('inert', '');
+      panel.removeAttribute('inert');
+      if (moveFocus) flipBtn.focus({ preventScroll: true });
+      renderChart();
+    }
+    flipBtn.setAttribute('aria-expanded', target ? 'true' : 'false');
+  }
+
+  flipBtn.addEventListener('click', event => setFlipped(true, event.detail === 0));
+  flipBackBtn.addEventListener('click', event => setFlipped(false, event.detail === 0));
+  topProc.addEventListener('click', () => setFlipped(true, false));
+  topProc.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setFlipped(true, true);
+    }
+  });
+  processPanel.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setFlipped(false, true);
+    }
+  });
+
+  /* ── 图表 ───────────────────────────────────────────────── */
+  function niceMax(value) {
+    if (!(value > 0)) return 1;
+    const exponent = Math.floor(Math.log10(value));
+    const base = Math.pow(10, exponent);
+    const normalized = value / base;
+    const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+    return step * base;
+  }
+
+  function smoothPath(points, y0, y1) {
+    if (!points.length) return '';
+    if (points.length === 1) {
+      return 'M' + points[0][0].toFixed(1) + ' ' + points[0][1].toFixed(1);
+    }
+    let path = 'M' + points[0][0].toFixed(1) + ' ' + points[0][1].toFixed(1);
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const p0 = points[index - 1] || points[index];
+      const p1 = points[index];
+      const p2 = points[index + 1];
+      const p3 = points[index + 2] || p2;
+      const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+      const c1y = clamp(p1[1] + (p2[1] - p0[1]) / 6, y0, y1);
+      const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+      const c2y = clamp(p2[1] - (p3[1] - p1[1]) / 6, y0, y1);
+      path += ' C' + c1x.toFixed(1) + ' ' + c1y.toFixed(1)
+        + ' ' + c2x.toFixed(1) + ' ' + c2y.toFixed(1)
+        + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
+    }
+    return path;
+  }
+
+  function chartGeometry() {
+    const width = state.chartW || 332;
+    const height = state.chartH || 66;
+    return {
+      w: width,
+      h: height,
+      x0: 2,
+      x1: Math.max(3, width - 2),
+      y0: 8,
+      y1: Math.max(10, height - 8)
+    };
+  }
+
+  function sizeChart() {
+    const width = Math.max(1, Math.round(chartEl.clientWidth));
+    const height = Math.max(1, Math.round(chartEl.clientHeight));
+    if (width === state.chartW && height === state.chartH) return;
+    state.chartW = width;
+    state.chartH = height;
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    renderChart();
+  }
+
+  function pathData(segments, geometry) {
+    return segments.map(points => smoothPath(points, geometry.y0, geometry.y1)).join(' ');
+  }
+
+  function areaData(segments, geometry) {
+    return segments.filter(points => points.length > 1).map(points => {
+      const line = smoothPath(points, geometry.y0, geometry.y1);
+      const first = points[0];
+      const last = points[points.length - 1];
+      return line
+        + ' L' + last[0].toFixed(1) + ' ' + geometry.y1.toFixed(1)
+        + ' L' + first[0].toFixed(1) + ' ' + geometry.y1.toFixed(1) + ' Z';
+    }).join(' ');
+  }
+
+  function renderChart() {
+    const geometry = chartGeometry();
+    gridLines.forEach((line, index) => {
+      const y = geometry.y0 + (geometry.y1 - geometry.y0) * ((index + 1) / 4);
+      line.setAttribute('x1', '0');
+      line.setAttribute('x2', String(geometry.w));
+      line.setAttribute('y1', y.toFixed(1));
+      line.setAttribute('y2', y.toFixed(1));
+    });
+
+    chartEl.setAttribute('aria-label', PS.t('chartAria', '{metric}历史曲线，最近 3 分钟', {
+      metric: tabLabel(state.tab)
+    }));
+
+    const series = buildSeries();
+    const allValues = [];
+    series.forEach(item => item.values.forEach(value => {
+      if (hasNum(value)) allValues.push(value);
+    }));
+
+    if (!allValues.length) {
+      areaPath.setAttribute('d', '');
+      linePath.setAttribute('d', '');
+      lineAltPath.setAttribute('d', '');
+      setHidden(areaPath, true);
+      setHidden(lineAltPath, true);
+      setHidden(nowDot, true);
+      axisMax.textContent = '';
+      chartEmptyEl.textContent = PS.t('chartEmpty', '等待 Agent 数据');
+      setHidden(chartEmptyEl, false);
+      state.chart = null;
+      hideHover();
+      return;
+    }
+
+    const percent = series.every(item => item.percent);
+    const peak = Math.max.apply(null, allValues);
+    const yMax = percent
+      ? clamp(Math.ceil(Math.max(20, peak * 1.25) / 10) * 10, 20, 100)
+      : niceMax(Math.max(peak * 1.15, 0.01));
+
+    const offset = CAP - state.samples.length;
+    const point = (slot, value) => [
+      geometry.x0 + (slot / (CAP - 1)) * (geometry.x1 - geometry.x0),
+      geometry.y1 - clamp(value / yMax, 0, 1) * (geometry.y1 - geometry.y0)
+    ];
+    const segmentsOf = values => {
+      const segments = [];
+      let current = [];
+      values.forEach((value, index) => {
+        if (hasNum(value)) {
+          current.push(point(offset + index, value));
+        } else {
+          if (current.length) segments.push(current);
+          current = [];
+        }
+      });
+      if (current.length) segments.push(current);
+      return segments;
+    };
+
+    const primary = series[0];
+    const primarySegments = segmentsOf(primary.values);
+    const primaryCount = primary.values.filter(hasNum).length;
+    setHidden(areaPath, !primary.area || primaryCount < 2);
+    areaPath.setAttribute('d', primary.area ? areaData(primarySegments, geometry) : '');
+    linePath.setAttribute('d', pathData(primarySegments, geometry));
+
+    const secondary = series[1];
+    if (secondary) {
+      const secondarySegments = segmentsOf(secondary.values);
+      setHidden(lineAltPath, secondary.values.filter(hasNum).length < 2);
+      lineAltPath.setAttribute('d', pathData(secondarySegments, geometry));
+    } else {
+      setHidden(lineAltPath, true);
+      lineAltPath.setAttribute('d', '');
+    }
+
+    let lastIndex = -1;
+    for (let index = primary.values.length - 1; index >= 0; index -= 1) {
+      if (hasNum(primary.values[index])) {
+        lastIndex = index;
+        break;
+      }
+    }
+    if (lastIndex >= 0) {
+      const lastPoint = point(offset + lastIndex, primary.values[lastIndex]);
+      nowDot.setAttribute('cx', lastPoint[0].toFixed(1));
+      nowDot.setAttribute('cy', lastPoint[1].toFixed(1));
+      setHidden(nowDot, false);
+    } else {
+      setHidden(nowDot, true);
+    }
+
+    axisMax.textContent = percent ? Math.round(yMax) + '%' : fmtRateFull(yMax);
+    if (primaryCount < 4) {
+      chartEmptyEl.textContent = PS.t('collecting', '正在采集历史');
+      setHidden(chartEmptyEl, false);
+    } else {
+      setHidden(chartEmptyEl, true);
+    }
+
+    state.chart = { geometry, series, yMax, offset };
+    renderHover();
+  }
+
+  function hideHover() {
+    setHidden(crosshair, true);
+    setHidden(hoverDot, true);
+    setHidden(hoverAltDot, true);
+    chartTip.style.opacity = '0';
+  }
+
+  function renderHover() {
+    const chart = state.chart;
+    if (!chart || state.hover < 0 || !state.samples.length) {
+      hideHover();
+      return;
+    }
+    const { geometry, series, yMax, offset } = chart;
+    const index = clamp(state.hover, 0, state.samples.length - 1);
+    const values = series.map(item => item.values[index]);
+    if (!values.some(hasNum)) {
+      hideHover();
+      return;
+    }
+
+    const slot = offset + index;
+    const x = geometry.x0 + (slot / (CAP - 1)) * (geometry.x1 - geometry.x0);
+    setHidden(crosshair, false);
+    crosshair.setAttribute('x1', x.toFixed(1));
+    crosshair.setAttribute('x2', x.toFixed(1));
+    crosshair.setAttribute('y1', String(geometry.y0));
+    crosshair.setAttribute('y2', String(geometry.y1));
+
+    const dots = [hoverDot, hoverAltDot];
+    let minY = geometry.y1;
+    series.forEach((item, itemIndex) => {
+      const value = values[itemIndex];
+      const dot = dots[itemIndex];
+      if (!hasNum(value) || !dot) {
+        setHidden(dot, true);
+        return;
+      }
+      const y = geometry.y1 - clamp(value / yMax, 0, 1) * (geometry.y1 - geometry.y0);
+      dot.setAttribute('cx', x.toFixed(1));
+      dot.setAttribute('cy', y.toFixed(1));
+      setHidden(dot, false);
+      minY = Math.min(minY, y);
+    });
+
+    const parts = [];
+    series.forEach((item, itemIndex) => {
+      const value = values[itemIndex];
+      if (!hasNum(value)) return;
+      parts.push(item.label + ' ' + (item.percent ? fmtPercent(value) : fmtRateFull(value)));
+    });
+    const sample = state.samples[index];
+    const seconds = Math.max(0, Math.round((Date.now() - sample.t) / 1000));
+    const ago = seconds <= 0
+      ? PS.t('ageJustNow', '刚刚')
+      : PS.t('ageSeconds', '{seconds} 秒前', { seconds });
+    chartTip.textContent = parts.join(' · ') + ' · ' + ago;
+    chartTip.style.left = clamp(x, 34, geometry.w - 34).toFixed(1) + 'px';
+    chartTip.style.top = Math.max(15, minY - 7).toFixed(1) + 'px';
+    chartTip.style.opacity = '1';
+  }
+
+  chartEl.addEventListener('pointermove', event => {
+    if (!state.chart || !state.samples.length) return;
+    const rect = chartEl.getBoundingClientRect();
+    const { geometry, offset } = state.chart;
+    const ratio = (event.clientX - rect.left - geometry.x0) / Math.max(1, geometry.x1 - geometry.x0);
+    const slot = Math.round(clamp(ratio, 0, 1) * (CAP - 1));
+    const index = clamp(slot - offset, 0, state.samples.length - 1);
+    if (index !== state.hover) {
+      state.hover = index;
+      renderHover();
+    }
+  });
+  chartEl.addEventListener('pointerleave', () => {
+    state.hover = -1;
+    hideHover();
+  });
+
+  /* ── 页签 ───────────────────────────────────────────────── */
+  function ensureTabAvailable() {
+    if (state.tab === 'gpu' && !showGpuTab()) {
+      setTab('cpu', true);
     }
   }
 
-  function renderAll() {
-    renderMetric('cpu');
-    renderMetric('mem');
-    renderMetric('disk');
-    renderDetails();
-    renderHealth();
+  function setTab(tab, persist) {
+    if (!TABS.includes(tab)) return;
+    if (tab === 'gpu' && !showGpuTab()) tab = 'cpu';
+    state.tab = tab;
+    state.hover = -1;
+    hideHover();
+    panel.dataset.tab = tab;
+    tabEls.forEach(button => {
+      const active = button.dataset.tab === tab;
+      button.setAttribute('aria-pressed', String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
+    if (persist) {
+      try { localStorage.setItem(TAB_KEY, tab); } catch {}
+    }
+    renderHero();
+    renderDetail();
+    renderTop();
+    renderChart();
+  }
+
+  function loadTab() {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(TAB_KEY);
+    } catch {}
+    if (saved && TABS.includes(saved)) state.tab = saved;
+  }
+
+  tabEls.forEach(button => {
+    button.addEventListener('click', () => setTab(button.dataset.tab, true));
+  });
+
+  tabsEl.addEventListener('keydown', event => {
+    const visible = tabEls.filter(button => !button.hidden);
+    if (!visible.length) return;
+    const current = Math.max(0, visible.findIndex(button => button.dataset.tab === state.tab));
+    let next = -1;
+    if (event.key === 'ArrowRight') next = (current + 1) % visible.length;
+    else if (event.key === 'ArrowLeft') next = (current - 1 + visible.length) % visible.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = visible.length - 1;
+    else return;
+    event.preventDefault();
+    const button = visible[next];
+    setTab(button.dataset.tab, true);
+    button.focus();
+  });
+
+  /* ── 时钟 / 采样 / 生命周期 ─────────────────────────────── */
+  function tickClock() {
+    const now = new Date();
+    clock.textContent = now.toLocaleTimeString(PS.locale || 'zh-Hans', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+    if (state.mode === 'live' && Date.now() - state.lastRealAt > STALE_MS) {
+      startDemo();
+      return;
+    }
     renderSource();
   }
 
-  const VIEW_KEY = 'pinshell.system-monitor.view';
-  const viewButtons = Array.from(document.querySelectorAll('.view-btn'));
-
-  function setView(view, persist) {
-    const next = view === 'rings' ? 'rings' : 'bars';
-    panel.dataset.view = next;
-    viewButtons.forEach(button => {
-      const active = button.dataset.view === next;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
-    });
-    if (persist) {
-      try { localStorage.setItem(VIEW_KEY, next); } catch {}
-    }
+  function renderAll() {
+    renderHealth();
+    renderTabs();
+    renderHero();
+    renderChart();
+    renderDetail();
+    renderTop();
+    renderSensors();
+    renderFooter();
+    renderSource();
+    if (state.flipped) renderProcessList();
   }
 
-  viewButtons.forEach(button => {
-    button.addEventListener('click', () => setView(button.dataset.view, true));
-  });
-
-  let savedView = 'bars';
-  try { savedView = localStorage.getItem(VIEW_KEY) || 'bars'; } catch {}
-  setView(savedView, false);
-
-  function tickClock() {
-    const now = new Date();
-    clock.textContent = now.toLocaleTimeString(PS.locale, {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-    if (state.real && Date.now() - state.lastRealAt > STALE_MS) {
-      state.real = false;
-      state.memUsed = null;
-      state.diskUsed = null;
-      renderAll();
-    } else {
-      renderSource();
-    }
+  function snapshot() {
+    const data = state.data;
+    return {
+      mode: state.mode,
+      cpu: data.cpu,
+      gpu: data.gpu,
+      memory: data.mem,
+      disk: data.disk,
+      cores: data.cores,
+      load: data.load,
+      memUsed: data.memUsed,
+      memTotal: data.memTotal,
+      memPressure: data.memPressure,
+      swapUsed: data.swapUsed,
+      swapTotal: data.swapTotal,
+      diskUsed: data.diskUsed,
+      diskTotal: data.diskTotal,
+      diskRead: data.diskRead,
+      diskWrite: data.diskWrite,
+      netDown: data.netDown,
+      netUp: data.netUp,
+      temp: data.temp,
+      gpuTemp: data.gpuTemp,
+      fan: data.fan,
+      battery: data.battery,
+      topCPU: data.topCPU.map(item => ({ name: item.name, cpu: Math.round(item.value * 10) / 10 })),
+      topMem: data.topMem.map(item => ({ name: item.name, memory: Math.round(item.value) }))
+    };
   }
 
-  function simulate() {
-    if (state.real) return;
-
-    if (Math.random() < 0.15) {
-      state.cpuTarget = 66 + Math.random() * 28;
-    } else {
-      state.cpuTarget = 14 + Math.random() * 34;
-    }
-    state.cpu = clamp(state.cpu + (state.cpuTarget - state.cpu) * 0.55 + (Math.random() - 0.5) * 8, 3, 97);
-    state.mem = clamp(state.mem + (Math.random() - 0.5) * 3.2, 38, 86);
-    state.disk = clamp(state.disk + (Math.random() - 0.45) * 0.06, 41.6, 43.2);
-    state.load = Math.max(0.2, state.cpu / 100 * state.cores * (0.75 + Math.random() * 0.5));
-    state.netDown = Math.random() < 0.2 ? 2.5 + Math.random() * 6 : 0.15 + Math.random() * 1.8;
-    state.netUp = 0.04 + Math.random() * (state.netDown < 1 ? 0.2 : 0.65);
-    state.memUsed = null;
-    state.diskUsed = null;
-
-    renderAll();
+  function emitReady() {
+    bridge.emit('system:ready', { version: VERSION, ...snapshot() });
   }
 
-  bridge.on('system:stats', data => {
-    if (!data || typeof data !== 'object') return;
-
-    let touched = false;
-    const cpu = pick(data, ['cpu']);
-    if (cpu !== null) { state.cpu = clamp(cpu, 0, 100); touched = true; }
-
-    const mem = pick(data, ['memory', 'mem']);
-    if (mem !== null) { state.mem = clamp(mem, 0, 100); touched = true; }
-
-    const disk = pick(data, ['disk']);
-    if (disk !== null) { state.disk = clamp(disk, 0, 100); touched = true; }
-
-    const cores = pick(data, ['cores', 'cpuCores']);
-    if (cores !== null && cores > 0) { state.cores = Math.round(cores); touched = true; }
-
-    const load = pick(data, ['load', 'load1', 'loadAverage']);
-    if (load !== null) { state.load = Math.max(0, load); touched = true; }
-
-    const memTotal = pick(data, ['memTotal', 'memoryTotal']);
-    if (memTotal !== null && memTotal > 0) { state.memTotal = memTotal; touched = true; }
-
-    const memUsed = pick(data, ['memUsed', 'memoryUsed']);
-    state.memUsed = memUsed !== null && memUsed >= 0 ? memUsed : null;
-
-    const diskTotal = pick(data, ['diskTotal']);
-    if (diskTotal !== null && diskTotal > 0) { state.diskTotal = diskTotal; touched = true; }
-
-    const diskUsed = pick(data, ['diskUsed']);
-    state.diskUsed = diskUsed !== null && diskUsed >= 0 ? diskUsed : null;
-
-    const network = data.network && typeof data.network === 'object' ? data.network : {};
-    const netDown = pick(network, ['down', 'netDown']) ?? pick(data, ['netDown', 'download']);
-    if (netDown !== null) { state.netDown = Math.max(0, netDown); touched = true; }
-
-    const netUp = pick(network, ['up', 'netUp']) ?? pick(data, ['netUp', 'upload']);
-    if (netUp !== null) { state.netUp = Math.max(0, netUp); touched = true; }
-
-    if (!touched) return;
-    state.real = true;
-    state.lastRealAt = Date.now();
-    renderAll();
-  });
-
+  loadTab();
+  sizeChart();
+  startDemo();
+  setTab(state.tab, false);
   tickClock();
-  renderAll();
-  bridge.emit('system:ready', {
-    cpu: Math.round(state.cpu),
-    memory: Math.round(state.mem),
-    disk: Math.round(state.disk),
-    cores: state.cores,
-    load: Number(state.load.toFixed(2)),
-    memTotal: state.memTotal,
-    diskTotal: state.diskTotal,
-    netDown: Number(state.netDown.toFixed(2)),
-    netUp: Number(state.netUp.toFixed(2)),
-  });
+  emitReady();
 
-  setInterval(tickClock, 1000);
-  setInterval(simulate, 2000);
+  if ('ResizeObserver' in window) {
+    const observer = new ResizeObserver(() => {
+      requestAnimationFrame(sizeChart);
+    });
+    observer.observe(chartEl);
+  } else {
+    window.addEventListener('resize', () => requestAnimationFrame(sizeChart));
+  }
+
+  setInterval(() => {
+    if (document.hidden) return;
+    tickClock();
+  }, 1000);
+
+  setInterval(() => {
+    if (document.hidden) return;
+    if (state.mode === 'demo') simulateStep();
+    pushSample(Date.now());
+    renderAll();
+  }, SAMPLE_MS);
+
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      document.body.classList.add('paused');
+      return;
+    }
+    document.body.classList.remove('paused');
+    if (hiddenAt && Date.now() - hiddenAt > 15000 && state.mode === 'demo') {
+      startDemo();
+    }
+    hiddenAt = 0;
+    tickClock();
+    renderAll();
+  });
 })();
 </script>
 </body>

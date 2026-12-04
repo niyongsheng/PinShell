@@ -1,14 +1,19 @@
 {
   "schemaVersion": 1,
   "id": "system-monitor",
-  "version": "1.1.0",
-  "releaseDate": "2026-11-24",
+  "version": "1.4.0",
+  "releaseDate": "2026-12-04",
   "minAppVersion": "1.4.0",
   "category": "monitoring",
   "tags": [
     "cpu",
+    "gpu",
     "memory",
-    "network"
+    "network",
+    "disk",
+    "sensors",
+    "battery",
+    "history"
   ],
   "author": {
     "name": "Nico",
@@ -16,19 +21,25 @@
   },
   "listing": {
     "zh-Hans": {
-      "tagline": "CPU、内存、磁盘与网络，一眼看清。",
+      "tagline": "CPU、GPU、内存与磁盘，一屏实时曲线。",
       "highlights": [
-        "环形与条形两种视图",
-        "Agent 推送系统指标",
-        "毛玻璃仪表盘"
+        "一条可切换的历史曲线",
+        "GPU、内存压力与交换",
+        "温度、风扇、电池与功耗",
+        "网络与磁盘读写历史",
+        "翻转卡片查看活跃进程",
+        "App 内置采样，无需外部脚本"
       ]
     },
     "en": {
-      "tagline": "CPU, memory, disk, and network at a glance.",
+      "tagline": "CPU, GPU, memory and disk history at a glance.",
       "highlights": [
-        "Ring and bar views",
-        "Agent-pushed system stats",
-        "Glass instrument panel"
+        "One switchable history chart",
+        "GPU, memory pressure and swap",
+        "Temperature, fan and battery",
+        "Network and disk I/O history",
+        "Flip card for active processes",
+        "Built-in sampling, no external script"
       ]
     }
   },
@@ -45,6 +56,27 @@
       "notes": {
         "zh-Hans": "支持浅色与深色外观自适应。",
         "en": "Adds light and dark appearance support."
+      }
+    },
+    "1.2.0": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "图表式重设计：CPU、GPU、内存、网络与磁盘历史曲线；新增温度、风扇、电池、读写速率与进程排行，Agent 协议向后兼容。",
+        "en": "Chart-first redesign with CPU, GPU, memory, network and disk history; adds temperature, fan, battery, disk I/O and top processes. Agent protocol stays backward compatible."
+      }
+    },
+    "1.3.0": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "新增翻转卡片：翻到背面查看按 CPU 或内存排序的活跃进程列表。",
+        "en": "Adds a flip card: turn the panel over to inspect active processes sorted by CPU or memory."
+      }
+    },
+    "1.4.0": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "声明原生 system-stats provider：新版 App 会在卡片显示时自动采集真实数据，无需外部 LaunchAgent；同时提供模板生命周期钩子。",
+        "en": "Declares the native system-stats provider: newer apps auto-sample real data while the card is visible, with no external LaunchAgent, plus reusable template lifecycle hooks."
       }
     }
   }
