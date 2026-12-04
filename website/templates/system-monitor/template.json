@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "system-monitor",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "releaseDate": "2026-12-04",
-  "minAppVersion": "1.4.0",
+  "minAppVersion": "1.8.0",
   "category": "monitoring",
   "tags": [
     "cpu",
@@ -77,6 +77,13 @@
       "notes": {
         "zh-Hans": "声明原生 system-stats provider：新版 App 会在卡片显示时自动采集真实数据，无需外部 LaunchAgent；同时提供模板生命周期钩子。",
         "en": "Declares the native system-stats provider: newer apps auto-sample real data while the card is visible, with no external LaunchAgent, plus reusable template lifecycle hooks."
+      }
+    },
+    "1.4.1": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "声明原生 provider：需要 PinShell 1.8.0+ 才能在卡片显示时自动采集真实数据。",
+        "en": "Native provider: requires PinShell 1.8.0+ for automatic real data while the card is visible."
       }
     }
   }

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "badge-carousel",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "releaseDate": "2026-12-04",
-  "minAppVersion": "1.4.0",
+  "minAppVersion": "1.8.0",
   "category": "social",
   "tags": [
     "social",
@@ -52,6 +52,13 @@
       "notes": {
         "zh-Hans": "适配模板生命周期钩子：卡片隐藏时暂停轮播，显示时恢复。",
         "en": "Uses template lifecycle hooks to pause rotation while hidden and resume when shown."
+      }
+    },
+    "1.2.1": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "生命周期钩子：需要 PinShell 1.8.0+。",
+        "en": "Lifecycle hooks: requires PinShell 1.8.0+."
       }
     }
   }

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "claude-panel",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "releaseDate": "2026-12-04",
-  "minAppVersion": "1.4.0",
+  "minAppVersion": "1.8.0",
   "category": "monitoring",
   "tags": [
     "claude-code",
@@ -49,6 +49,13 @@
       "notes": {
         "zh-Hans": "适配模板生命周期钩子：卡片隐藏时暂停时间戳刷新，显示时立即更新。",
         "en": "Uses template lifecycle hooks to pause timestamp refreshes while hidden and update immediately when shown."
+      }
+    },
+    "1.1.1": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "生命周期钩子：需要 PinShell 1.8.0+。",
+        "en": "Lifecycle hooks: requires PinShell 1.8.0+."
       }
     }
   }

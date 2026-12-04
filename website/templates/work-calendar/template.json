@@ -1,11 +1,17 @@
 {
   "schemaVersion": 1,
   "id": "work-calendar",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "releaseDate": "2026-12-04",
-  "minAppVersion": "1.4.0",
+  "minAppVersion": "1.8.0",
   "category": "productivity",
-  "tags": ["calendar", "lunar", "holiday", "schedule", "month-grid"],
+  "tags": [
+    "calendar",
+    "lunar",
+    "holiday",
+    "schedule",
+    "month-grid"
+  ],
   "author": {
     "name": "Nico",
     "url": "https://github.com/niyongsheng"
@@ -13,11 +19,21 @@
   "listing": {
     "zh-Hans": {
       "tagline": "农历、节气与法定节假日都在一格之内的工作日历。",
-      "highlights": ["农历、节气与法定节假日，一格看全", "月视图下按天分组的时间轴日程", "日程卡片带时间、地点与备注，点击看详情", "订阅 .ics，或由 Agent 推送富日程"]
+      "highlights": [
+        "农历、节气与法定节假日，一格看全",
+        "月视图下按天分组的时间轴日程",
+        "日程卡片带时间、地点与备注，点击看详情",
+        "订阅 .ics，或由 Agent 推送富日程"
+      ]
     },
     "en": {
       "tagline": "A workday calendar that carries lunar dates, Chinese holidays and workday shifts.",
-      "highlights": ["Lunar dates, festivals and statutory holidays in one grid", "Day-grouped timeline agenda under the month view", "Event cards with time, place and notes; click for details", "Subscribe to .ics or let an agent push rich events"]
+      "highlights": [
+        "Lunar dates, festivals and statutory holidays in one grid",
+        "Day-grouped timeline agenda under the month view",
+        "Event cards with time, place and notes; click for details",
+        "Subscribe to .ics or let an agent push rich events"
+      ]
     }
   },
   "changelog": {
@@ -47,6 +63,13 @@
       "notes": {
         "zh-Hans": "跨天自动刷新：窗口常驻跨过午夜后，“今天”高亮会自动移到新的一天，不再停留在昨天。",
         "en": "Automatic day rollover: the today highlight now moves to the new day after midnight without reloading the panel."
+      }
+    },
+    "1.2.1": {
+      "date": "2026-12-04",
+      "notes": {
+        "zh-Hans": "生命周期钩子：需要 PinShell 1.8.0+。",
+        "en": "Lifecycle hooks: requires PinShell 1.8.0+."
       }
     }
   }
