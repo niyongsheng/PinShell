@@ -29,6 +29,18 @@ final class HTMLTemplateMetadataTests: XCTestCase {
         XCTAssertEqual(metadata.order, 3)
     }
 
+    func testParsesNativeProviders() {
+        let html = """
+        <html><head>
+        <meta name="pinshell:provider" content="System-Stats, audio,system-stats,bad name">
+        </head></html>
+        """
+
+        let metadata = HTMLTemplateMetadata.parse(html: html)
+
+        XCTAssertEqual(metadata.providers, ["system-stats", "audio"])
+    }
+
     func testIgnoresCommentedTagsAndSupportsOverrides() {
         let html = """
         <html><head>

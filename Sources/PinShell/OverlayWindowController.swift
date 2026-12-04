@@ -76,6 +76,14 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     private var currentRadius: Double = 0
     private var fileWatcher: FileWatcher?
     private var watchEnabled = false
+    /// 当前模板元数据（含 pinshell:provider 声明）。
+    private var currentMetadata = HTMLTemplateMetadata()
+    /// 当前导航是否已经 didFinish；原生 provider 只在此之后推送。
+    private var pageIsLoaded = false
+    /// 上一次对页面广播的可见状态，用于 show/hide 去重。
+    private var lifecycleVisible = false
+    private var lifecycleResizeWork: DispatchWorkItem?
+    private let templateProviders = TemplateProviderHost()
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -101,6 +109,11 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         bridge.controller = self
         webView.owner = self
 
+        templateProviders.register(SystemStatsProvider())
+        templateProviders.onEvent = { [weak self] name, data in
+            self?.deliverProviderEvent(name: name, data: data)
+        }
+
         setupPanel()
         setupWebView()
         setupGrip()
@@ -113,6 +126,8 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
     deinit {
         fileWatcher?.stop()
+        lifecycleResizeWork?.cancel()
+        templateProviders.update(declared: [], running: false)
         removePopoverDismissMonitors()
         NotificationCenter.default.removeObserver(self)
         userContentController.removeScriptMessageHandler(forName: "pinshell")
@@ -164,6 +179,20 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                            name: NSWindow.didMoveNotification, object: panel)
         center.addObserver(self, selector: #selector(persistFrame),
                            name: NSWindow.didResizeNotification, object: panel)
+        center.addObserver(self, selector: #selector(handleWindowResize),
+                           name: NSWindow.didResizeNotification, object: panel)
+    }
+
+    @objc private func handleWindowResize() {
+        lifecycleResizeWork?.cancel()
+        guard pageIsLoaded else { return }
+        let session = sessionID
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.pageIsLoaded, self.sessionID == session else { return }
+            self.dispatchLifecycle("resize")
+        }
+        lifecycleResizeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
 
     // MARK: - 对外接口
@@ -177,12 +206,14 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
         panel.orderFront(nil)   // 不用 orderFrontRegardless：会破坏 nonactivating 语义、抢焦点
         notifyStatusChanged()
+        syncTemplateRuntime()
     }
 
     func hideWindow() {
         removePopoverDismissMonitors()
         panel.orderOut(nil)
         notifyStatusChanged()
+        syncTemplateRuntime()
     }
 
     func toggleVisibility() {
@@ -212,7 +243,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             AppState.windowFrame = panel.frame
         }
         removePopoverDismissMonitors()
-        if wasVisible { panel.orderOut(nil) }   // 避免跨屏跳变的中间态
+        if wasVisible {
+            panel.orderOut(nil)   // 避免跨屏跳变的中间态
+            syncTemplateRuntime()
+        }
 
         AppState.displayMode = mode
         applyDisplayModeConfiguration()
@@ -227,6 +261,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             }
         }
         notifyStatusChanged()
+        syncTemplateRuntime()
     }
 
     private func applyDisplayModeConfiguration() {
@@ -268,6 +303,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         panel.orderFront(nil)
         installPopoverDismissMonitors()
         notifyStatusChanged()
+        syncTemplateRuntime()
     }
 
     /// 顶部居中贴到状态栏图标下方；requestedSize 为 nil 时沿用当前窗口尺寸。
@@ -362,12 +398,20 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     func loadHTML(_ url: URL, specOverride: WindowSpec? = nil, present: Bool = true) {
         let resolved = url.standardizedFileURL
         guard resolved.isRegularFile else { return }
+        if pageIsLoaded {
+            dispatchLifecycle("unload")
+        }
+        pageIsLoaded = false
+        lifecycleVisible = false
+        templateProviders.update(declared: [], running: false)
+
         currentURL = resolved
         sessionSpecOverrides = specOverride
         beginSession()
         resetTransientWindowStyle()
         let metadata = applyDeclaredSpec(for: resolved)
-        installBridgeScript(templateLanguage: metadata.resolvedLanguage)
+        installBridgeScript(templateLanguage: metadata.resolvedLanguage,
+                            providers: metadata.providers)
         webView.loadLocalHTMLFile(resolved)
         // 占位页只是首启兜底，不记为用户选择。
         if !Self.isPlaceholder(resolved) {
@@ -376,6 +420,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         if present { showWindow() }
         updateFileWatcher()
         notifyStatusChanged()
+        syncTemplateRuntime()
     }
 
     private func beginSession() {
@@ -389,14 +434,29 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     /// 重新应用声明值并重载当前文件；不清除 session overrides / watch 状态。
     func reloadHTML() {
         guard let url = currentURL else { return }
+        if pageIsLoaded {
+            dispatchLifecycle("unload")
+        }
+        pageIsLoaded = false
+        lifecycleVisible = false
+        templateProviders.update(declared: [], running: false)
         resetTransientWindowStyle()
         let metadata = applyDeclaredSpec(for: url)
-        installBridgeScript(templateLanguage: metadata.resolvedLanguage)
+        installBridgeScript(templateLanguage: metadata.resolvedLanguage,
+                            providers: metadata.providers)
         webView.loadLocalHTMLFile(url)
+        syncTemplateRuntime()
     }
 
     /// 卸载当前页面并清空当前文件（当前模板被删除时使用）。
     func clearHTML() {
+        if pageIsLoaded {
+            dispatchLifecycle("unload")
+        }
+        pageIsLoaded = false
+        lifecycleVisible = false
+        templateProviders.update(declared: [], running: false)
+        currentMetadata = HTMLTemplateMetadata()
         broadcast(.sessionEnded())
         currentURL = nil
         sessionSpecOverrides = nil
@@ -417,18 +477,20 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     private func applyDeclaredSpec(for url: URL) -> HTMLTemplateMetadata {
         // 与模板库同一套有效元数据：HTML meta > 模板目录默认尺寸
         let metadata = TemplateStore.effectiveMetadata(for: url)
+        currentMetadata = metadata
         applyWindowSpec(metadata.windowSpec.merging(overrides: sessionSpecOverrides))
         return metadata
     }
 
     /// 每次导航前重装 documentStart 脚本；模板语言随文件变化。
-    private func installBridgeScript(templateLanguage: String?) {
+    private func installBridgeScript(templateLanguage: String?, providers: [String]) {
         userContentController.removeAllUserScripts()
         userContentController.addUserScript(WKUserScript(
             source: JSBridge.injectionScript(
                 appLanguage: LanguageTag.appLanguage,
                 languages: LanguageTag.templatePreferredLanguages,
                 templateLanguage: templateLanguage,
+                providers: providers,
                 session: sessionID,
                 initialState: panelState
             ),
@@ -577,9 +639,12 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     }
 
     func handlePageDidLoad() {
+        pageIsLoaded = true
         if let url = currentURL {
             broadcast(.loaded(file: url.path, url: url.absoluteString))
         }
+        dispatchLifecycle("load")
+        syncTemplateRuntime()
         onPageLoaded?()
         notifyStatusChanged()
     }
@@ -588,9 +653,44 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         let nsError = error as NSError
         // 快速 reload 会取消旧导航，不属于用户可见错误
         guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) else { return }
+        pageIsLoaded = false
+        lifecycleVisible = false
+        templateProviders.update(declared: [], running: false)
         NSLog("PinShell load failed: %@", nsError.localizedDescription)
         broadcast(.error(nsError.localizedDescription))
         onPageLoadFailed?(error)
+    }
+
+    /// 原生 provider 与页面生命周期钩子的统一状态机。
+    /// provider 只在「页面已加载 + 窗口可见 + 模板声明了该 provider」时运行。
+    private func syncTemplateRuntime() {
+        let visible = pageIsLoaded && panel.isVisible
+        templateProviders.update(declared: currentMetadata.providers, running: visible)
+        guard pageIsLoaded else {
+            lifecycleVisible = false
+            return
+        }
+        guard lifecycleVisible != visible else { return }
+        lifecycleVisible = visible
+        dispatchLifecycle(visible ? "show" : "hide")
+    }
+
+    private func deliverProviderEvent(name: String, data: JSONValue) {
+        guard pageIsLoaded, panel.isVisible else { return }
+        dispatchEvent(name: name, data: data)
+    }
+
+    private func dispatchLifecycle(_ name: String) {
+        guard currentURL != nil else { return }
+        let payload: [String: Any] = [
+            "file": currentURL?.lastPathComponent ?? "",
+            "session": sessionID,
+            "width": Double(panel.frame.width),
+            "height": Double(panel.frame.height),
+            "visible": panel.isVisible,
+            "displayMode": displayMode.rawValue
+        ]
+        dispatchEvent(name: "lifecycle:\(name)", data: JSONValue(any: payload))
     }
 
     /// CLI `emit`：派发 window CustomEvent，HTML 用 pinshell.on 订阅。
@@ -731,8 +831,11 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             "session": .string(sessionID),
             "stateRevision": .number(Double(stateRevision)),
             "visible": .bool(panel.isVisible),
+            "pageLoaded": .bool(pageIsLoaded),
             "watching": .bool(watchEnabled && fileWatcher != nil),
             "displayMode": .string(displayMode.rawValue),
+            "providers": .array(currentMetadata.providers.map { .string($0) }),
+            "providerActive": .array(templateProviders.activeIdentifiers.map { .string($0) }),
             "passthrough": .bool(effectivePassthroughEnabled),
             "opacity": .number(Double(panel.alphaValue)),
             "radius": .number(Double(currentRadius)),

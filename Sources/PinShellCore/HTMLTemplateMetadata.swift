@@ -12,6 +12,7 @@ import Foundation
 ///   <meta name="pinshell:opacity" content="0.85">
 ///   <meta name="pinshell:radius" content="18">
 ///   <meta name="pinshell:order" content="10">
+///   <meta name="pinshell:provider" content="system-stats,audio">
 public struct HTMLTemplateMetadata: Equatable, Sendable {
     public var title: String?
     public var subtitle: String?
@@ -21,6 +22,8 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
     public var opacity: Double?
     public var radius: Double?
     public var order: Int?
+    /// 模板声明的 App 原生数据 provider（逗号分隔，按顺序去重）。
+    public var providers: [String]
     /// 模板自身的默认语言（来自 i18n block 的 `default` 或 `<html lang>`）。
     public var documentLanguage: String?
     /// i18n block 声明的全部语言；为空表示没有 block（旧模板）。
@@ -36,6 +39,7 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
                 opacity: Double? = nil,
                 radius: Double? = nil,
                 order: Int? = nil,
+                providers: [String] = [],
                 documentLanguage: String? = nil,
                 availableLanguages: [String] = [],
                 resolvedLanguage: String? = nil) {
@@ -47,6 +51,7 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
         self.opacity = opacity
         self.radius = radius
         self.order = order
+        self.providers = providers
         self.documentLanguage = documentLanguage
         self.availableLanguages = availableLanguages
         self.resolvedLanguage = resolvedLanguage
@@ -68,6 +73,7 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
             opacity: opacity ?? fallback.opacity,
             radius: radius ?? fallback.radius,
             order: order ?? fallback.order,
+            providers: providers,
             documentLanguage: documentLanguage ?? fallback.documentLanguage,
             // 语言能力属于文件自身，不从其他模板兜底继承；
             // 旧副本没有 block 时让页面 helper 自己按偏好选择。
@@ -144,6 +150,14 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
             case "pinshell:order":
                 if let value = Int(content.trimmingCharacters(in: .whitespacesAndNewlines)) {
                     result.order = value
+                }
+            case "pinshell:provider":
+                for provider in value.split(separator: ",") {
+                    let name = provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    guard !name.isEmpty,
+                          name.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil,
+                          !result.providers.contains(name) else { continue }
+                    result.providers.append(name)
                 }
             default:
                 break

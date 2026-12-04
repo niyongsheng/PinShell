@@ -14,10 +14,12 @@ final class JSBridge: NSObject, WKScriptMessageHandler {
     static func injectionScript(appLanguage: String,
                                 languages: [String],
                                 templateLanguage: String?,
+                                providers: [String],
                                 session: String,
                                 initialState: JSONValue) -> String {
         let escapedLanguage = JSLiteral.string(appLanguage)
         let languagesJSON = JSLiteral.strings(languages)
+        let providersJSON = JSLiteral.strings(providers)
         let templateLanguageJSON = templateLanguage.map(JSLiteral.string) ?? "null"
         let sessionJSON = JSLiteral.string(session)
         let initialStateJSON = ControlWire.jsonText(initialState)
@@ -50,6 +52,7 @@ final class JSBridge: NSObject, WKScriptMessageHandler {
         session: session,
         language: \#(escapedLanguage),
         languages: \#(languagesJSON),
+        providers: \#(providersJSON),
         templateLanguage: \#(templateLanguageJSON),
         getState: function () {
           return clone(state);
@@ -101,6 +104,14 @@ final class JSBridge: NSObject, WKScriptMessageHandler {
               callback(detail.data);
             }
           });
+        },
+        onLoad: function (callback) { pinshell.on('lifecycle:load', callback); },
+        onShow: function (callback) { pinshell.on('lifecycle:show', callback); },
+        onHide: function (callback) { pinshell.on('lifecycle:hide', callback); },
+        onResize: function (callback) { pinshell.on('lifecycle:resize', callback); },
+        onUnload: function (callback) { pinshell.on('lifecycle:unload', callback); },
+        onLifecycle: function (name, callback) {
+          pinshell.on('lifecycle:' + String(name), callback);
         }
       };
       var fetchSeq = 0;
