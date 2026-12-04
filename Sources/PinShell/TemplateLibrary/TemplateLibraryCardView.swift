@@ -9,6 +9,7 @@ final class TemplateLibraryCardView: NSView {
     var onOpenInstalled: (() -> Void)?
 
     private let primaryButton = NSButton(title: "", target: nil, action: nil)
+    private let downloadSpinner = NSProgressIndicator()
     /// 仅图标形态的主按钮（未安装时的下载按钮）保留动作名作为 tooltip。
     private var iconOnlyActionTitle: String?
     /// 图标形态下把按钮固定成和「更多」一致的 22×22 点击区域。
@@ -66,6 +67,20 @@ final class TemplateLibraryCardView: NSView {
         primaryButton.action = #selector(primaryTapped)
         primaryButton.setContentHuggingPriority(.required, for: .horizontal)
         primaryButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        downloadSpinner.style = .spinning
+        downloadSpinner.controlSize = .small
+        downloadSpinner.isIndeterminate = true
+        downloadSpinner.isDisplayedWhenStopped = false
+        downloadSpinner.isHidden = true
+        downloadSpinner.translatesAutoresizingMaskIntoConstraints = false
+        primaryButton.addSubview(downloadSpinner)
+        NSLayoutConstraint.activate([
+            downloadSpinner.centerXAnchor.constraint(equalTo: primaryButton.centerXAnchor),
+            downloadSpinner.centerYAnchor.constraint(equalTo: primaryButton.centerYAnchor),
+            downloadSpinner.widthAnchor.constraint(equalToConstant: 14),
+            downloadSpinner.heightAnchor.constraint(equalToConstant: 14),
+        ])
 
         let buttonRow = NSStackView(views: [primaryButton, menuButton])
         buttonRow.orientation = .horizontal
@@ -130,12 +145,74 @@ final class TemplateLibraryCardView: NSView {
 
         // 状态提示收进按钮 tooltip，卡片上只保留一个可操作按钮。
         primaryButton.toolTip = iconOnlyActionTitle ?? statusText(for: evaluation)
+        applyInstallProgress()
 
         let category = service.categoryName(for: row.entry.category)
         toolTip = [row.localizedName, category, "v\(row.entry.version)",
                    row.isOfficialSource ? "" : row.sourceDisplayName]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
+    }
+
+    /// 正在安装当前模板时，把图标按钮变成内联 spinner；完成后短暂显示对勾。
+    private func applyInstallProgress() {
+        guard let progress = service.progress,
+              progress.templateID == row.entry.id else {
+            downloadSpinner.stopAnimation(nil)
+            downloadSpinner.isHidden = true
+            return
+        }
+
+        let phaseText = installPhaseText(progress.phase)
+        primaryButton.isEnabled = false
+        primaryButton.toolTip = phaseText
+        primaryButton.setAccessibilityLabel(phaseText)
+
+        if progress.phase == .done {
+            downloadSpinner.stopAnimation(nil)
+            downloadSpinner.isHidden = true
+            setProgressIcon("checkmark.circle.fill", tint: .systemGreen)
+            return
+        }
+
+        setProgressIcon(nil, tint: ConsoleTheme.Color.accent)
+        downloadSpinner.isHidden = false
+        downloadSpinner.startAnimation(nil)
+    }
+
+    /// 安装期间把主按钮固定成 22×22 图标位，避免文字按钮和图标按钮来回跳布局。
+    private func setProgressIcon(_ symbol: String?, tint: NSColor) {
+        NSLayoutConstraint.deactivate(iconButtonConstraints)
+        iconButtonConstraints = [
+            primaryButton.widthAnchor.constraint(equalToConstant: 22),
+            primaryButton.heightAnchor.constraint(equalToConstant: 22),
+        ]
+        NSLayoutConstraint.activate(iconButtonConstraints)
+        primaryButton.title = ""
+        primaryButton.image = symbol.flatMap {
+            NSImage(systemSymbolName: $0, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(
+                    pointSize: 16, weight: .regular))
+        }
+        primaryButton.imagePosition = .imageOnly
+        primaryButton.imageScaling = .scaleProportionallyDown
+        primaryButton.bezelStyle = .texturedRounded
+        primaryButton.isBordered = false
+        primaryButton.bezelColor = nil
+        primaryButton.contentTintColor = tint
+    }
+
+    private func installPhaseText(_ phase: TemplateLibraryService.InstallPhase) -> String {
+        switch phase {
+        case .downloading:
+            return NSLocalizedString("library.phase.downloading", comment: "")
+        case .verifying:
+            return NSLocalizedString("library.phase.verifying", comment: "")
+        case .installing:
+            return NSLocalizedString("library.phase.installing", comment: "")
+        case .done:
+            return NSLocalizedString("library.phase.done", comment: "")
+        }
     }
 
     private func statusText(for evaluation: TemplateLibraryEvaluation) -> String {

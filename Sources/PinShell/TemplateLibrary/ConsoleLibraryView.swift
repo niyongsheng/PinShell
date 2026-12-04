@@ -374,7 +374,9 @@ final class ConsoleLibraryView: NSView, NSSearchFieldDelegate, ConsoleServicePag
              row.sourceIsReadOnly ? "1" : "0",
              row.source.id,
              row.record?.sha256 ?? ""].joined(separator: ":")
-        }.joined(separator: "|") + "|installing:\(service.isInstalling)"
+        }.joined(separator: "|")
+            + "|installing:\(service.isInstalling)"
+            + "|progress:\(service.progress.map { "\($0.templateID):\(String(describing: $0.phase))" } ?? "-")"
         guard signature != rowsSignature else { return }
         rowsSignature = signature
 
