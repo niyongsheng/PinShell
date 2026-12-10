@@ -59,6 +59,13 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         url.standardizedFileURL == placeholderURL?.standardizedFileURL
     }
 
+    static func isAgentPage(_ url: URL) -> Bool {
+        let directory = ControlEndpoint.applicationDirectory()
+            .appendingPathComponent("agent", isDirectory: true)
+            .standardizedFileURL
+        return url.standardizedFileURL.deletingLastPathComponent() == directory
+    }
+
     /// 是否有真实模板内容（内置 Placeholder 不算），用于决定左键是否直接开菜单。
     var hasUserContent: Bool {
         currentURL.map { !Self.isPlaceholder($0) } ?? false
@@ -72,6 +79,13 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
     /// 最近一次 show 的 CLI 显式参数；reload 时继续生效
     private var sessionSpecOverrides: WindowSpec?
+    /// agent 临时页面（pinshell_html 等）接管前的用户模板，close 时还原。
+    private struct TemporaryPageRestore {
+        let url: URL
+        let wasVisible: Bool
+        let specOverride: WindowSpec?
+    }
+    private var temporaryPageRestore: TemporaryPageRestore?
     private var isApplyingProgrammaticFrame = false
     private var currentRadius: Double = 0
     private var fileWatcher: FileWatcher?
@@ -218,6 +232,27 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         panel.orderOut(nil)
         notifyStatusChanged()
         syncTemplateRuntime()
+    }
+
+    /// CLI/MCP `close`：临时页面接管了用户模板时，先还原模板再按接管前的可见性收尾。
+    /// 用户主动隐藏（菜单/快捷键）不走这里，保持“隐藏”直觉。
+    func closePanel() {
+        guard let restore = temporaryPageRestore,
+              let current = currentURL,
+              !Self.isUserTemplateURL(current) else {
+            temporaryPageRestore = nil
+            hideWindow()
+            return
+        }
+        temporaryPageRestore = nil
+        guard restore.url.isRegularFile else {
+            hideWindow()
+            return
+        }
+        loadHTML(restore.url,
+                 specOverride: restore.specOverride,
+                 present: restore.wasVisible)
+        if !restore.wasVisible { hideWindow() }
     }
 
     func toggleVisibility() {
@@ -407,6 +442,21 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             cancelSessionScopedNotifications()
         }
 
+        // 用户主动切到任意模板时以用户选择为准，丢弃接管还原点。
+        if Self.isUserTemplateURL(resolved) {
+            temporaryPageRestore = nil
+        } else if !Self.isPlaceholder(resolved),
+                  temporaryPageRestore == nil,
+                  let current = currentURL,
+                  Self.isUserTemplateURL(current) {
+            temporaryPageRestore = TemporaryPageRestore(
+                url: current,
+                wasVisible: panel.isVisible,
+                specOverride: sessionSpecOverrides
+            )
+        }
+        let isTakeover = temporaryPageRestore != nil
+
         if let pending = pendingNotificationEvent,
            pending.templateKey != resolved.lastPathComponent {
             pendingNotificationEvent = nil
@@ -428,8 +478,8 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                             capabilities: availableCapabilities(for: resolved,
                                                                 metadata: metadata))
         webView.loadLocalHTMLFile(resolved)
-        // 占位页只是首启兜底，不记为用户选择。
-        if !Self.isPlaceholder(resolved) {
+        // 占位页只是首启兜底；agent 临时页与接管页不覆盖用户的选择。
+        if !Self.isPlaceholder(resolved), !Self.isAgentPage(resolved), !isTakeover {
             AppState.lastHTMLURL = resolved
         }
         if present { showWindow() }

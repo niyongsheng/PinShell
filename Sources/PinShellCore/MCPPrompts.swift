@@ -184,7 +184,8 @@ public enum MCPPromptCatalog {
     - pinshell_emit dispatches events into the page. Use pinshell_await_event to wait for a
       matching event (up to 30 s) and pinshell_poll_events to drain by cursor with filters.
     - pinshell_state returns the panel's shared state; prefer it over scraping the DOM.
-    - Close the panel with pinshell_close when the task is done and the user no longer needs it.
+    - Close the panel with pinshell_close when the task is done and the user no longer needs it;
+      if it replaced the user's template, close restores that template automatically.
     - Keep the panel compact and readable at its declared size, avoid layout shift, and respect
       prefers-reduced-motion.
 

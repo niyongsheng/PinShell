@@ -186,7 +186,7 @@
 "console.cli.command.listen" = "流式读取页面事件，每行一个 JSON";
 "console.cli.command.status" = "打印当前窗口状态";
 "console.cli.command.templates" = "列出已安装模板";
-"console.cli.command.close" = "隐藏悬浮窗";
+"console.cli.command.close" = "隐藏悬浮窗；若替换了模板则先恢复";
 "console.cli.command.quit" = "退出 PinShell 应用";
 "console.cli.command.hooks" = "安装、检查或移除 Claude Code hooks";
 "console.cli.command.mcp" = "运行 MCP stdio 服务";

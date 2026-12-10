@@ -220,7 +220,7 @@ struct MCPToolSet {
         ),
         MCPTool(
             name: "pinshell_html",
-            description: "Render generated HTML directly in the overlay. Writes the HTML to PinShell's agent folder and shows it. Use this to display information or UI to the user without managing files.",
+            description: "Render generated HTML directly in the overlay. Writes the HTML to PinShell's agent folder and shows it. Use this to display information or UI to the user without managing files. Temporary: pinshell_close restores the template that was shown before.",
             properties: [
                 "html": ["type": "string", "description": "Complete HTML document."],
                 "name": ["type": "string", "description": "File name (default panel.html)."],
@@ -360,7 +360,7 @@ struct MCPToolSet {
         ),
         MCPTool(
             name: "pinshell_close",
-            description: "Hide the overlay window.",
+            description: "Hide the overlay window. If a temporary panel replaced an installed template, restore that template first.",
             properties: [:],
             required: []
         )

@@ -87,7 +87,7 @@ final class ControlHost {
         case "template-delete":
             handleTemplateDelete(request, connection: connection)
         case "close":
-            windowController?.hideWindow()
+            windowController?.closePanel()
             connection.send(.success(id: request.id, result: statusResult()))
         case "quit":
             connection.send(.success(id: request.id, result: .object(["quitting": .bool(true)])))

@@ -53,7 +53,8 @@ Exit codes: `0` success, `1` usage, `2` app unavailable, `3` command failed. Mos
    PinShell close
    ```
 
-The app shows one panel at a time. A new `show` replaces the current file.
+The app shows one panel at a time. A new `show` replaces the current file; if a temporary
+panel replaced the user's installed template, `close` restores that template automatically.
 
 ## HTML contract
 
@@ -190,7 +191,7 @@ Page-to-agent events carry `{ event, seq, ts, session, type, name, data }`. `typ
 | `PinShell listen [--json]` | Stream page events until interrupted. |
 | `PinShell status [--json]` | Print `file`, `frame`, `visible`, `passthrough`, `watching`, `opacity`, and `radius`. |
 | `PinShell templates [--json]` | List installed templates with name, description, size, and path. |
-| `PinShell close [--json]` | Hide the overlay. The app keeps running. |
+| `PinShell close [--json]` | Hide the overlay. Restores the previous template if a temporary panel replaced it. The app keeps running. |
 | `PinShell mcp` | Run the MCP 2.0 stdio server. Not needed when using this skill. |
 
 Examples:

@@ -61,8 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 加载优先级：openFiles 队列 > 上次打开的有效模板 > 内置模板 > 内置占位页
         let queued = queuedFile.map(URL.init(fileURLWithPath:))
         queuedFile = nil
-        // 旧版本会把占位页写进 lastHTMLURL；这里做一次清理，之后只由 loadHTML 写入真实模板。
-        if let last = AppState.lastHTMLURL, OverlayWindowController.isPlaceholder(last) {
+        // 旧版本会把占位页/agent 临时页写进 lastHTMLURL；这里做一次清理，
+        // 之后只由 loadHTML 写入真实页面，且临时接管不会覆盖用户模板。
+        if let last = AppState.lastHTMLURL,
+           OverlayWindowController.isPlaceholder(last) || OverlayWindowController.isAgentPage(last) {
             AppState.lastHTMLURL = nil
         }
         let lastTemplate = AppState.lastHTMLURL.flatMap { $0.isRegularFile ? $0 : nil }

@@ -50,7 +50,7 @@ enum CLICommandCatalog {
                        consoleExample: "PinShell hooks install",
                        consoleDescriptionKey: "console.cli.command.hooks"),
         CLICommandSpec(usage: "close",
-                       summary: "Hide the overlay",
+                       summary: "Hide the overlay, restoring the previous template if replaced",
                        consoleExample: "PinShell close",
                        consoleDescriptionKey: "console.cli.command.close"),
         CLICommandSpec(usage: "quit",

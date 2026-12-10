@@ -186,7 +186,7 @@
 "console.cli.command.listen" = "Stream page events, one JSON object per line";
 "console.cli.command.status" = "Print the current window state";
 "console.cli.command.templates" = "List installed templates";
-"console.cli.command.close" = "Hide the overlay";
+"console.cli.command.close" = "Hide the overlay, restoring the previous template if replaced";
 "console.cli.command.quit" = "Quit the PinShell app";
 "console.cli.command.hooks" = "Install, check, or remove Claude Code hooks";
 "console.cli.command.mcp" = "Run the MCP stdio server";
