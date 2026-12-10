@@ -367,9 +367,27 @@ async function main() {
         status: 'running'
       });
       break;
-    case 'Notification':
-      emit('bot:waiting', {});
+    case 'Notification': {
+      const type = String(hook.notification_type || '');
+      // Only user-actionable notification types should put the bot into waiting.
+      // Auth/quota/elicitation-complete notices are informational.
+      const actionable = [
+        'permission_prompt',
+        'idle_prompt',
+        'elicitation_dialog',
+        'elicitation_url_dialog',
+        'agent_needs_input'
+      ];
+      if (type && !actionable.includes(type)) {
+        break;
+      }
+      emit('bot:waiting', {
+        text: String(hook.message || hook.title || '').slice(0, 240),
+        title: String(hook.title || '').slice(0, 120),
+        type
+      });
       break;
+    }
     case 'Stop':
       emit('bot:celebrate', {});
       await pushTokenUsage();

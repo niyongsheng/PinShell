@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "claude-bot",
-  "version": "1.4.0",
-  "releaseDate": "2026-11-30",
-  "minAppVersion": "1.4.0",
+  "version": "1.5.0",
+  "releaseDate": "2026-12-10",
+  "minAppVersion": "1.9.0",
   "category": "companion",
   "tags": [
     "robot",
@@ -24,7 +24,7 @@
       "highlights": [
         "Clawd 像素造型，10 种状态、20 种动作",
         "像素气泡：思考点、睡眠 Z、聊天气泡",
-        "空闲打盹、按用量轮播小动作",
+        "权限等待、完成与卡住通知",
         "点击切换动作，鼠标靠近会看向你"
       ]
     },
@@ -33,7 +33,7 @@
       "highlights": [
         "Clawd pixel art with 10 states and 20 actions",
         "Pixel bubble with thinking dots and sleep Zs",
-        "Idle dozing and usage-aware antics",
+        "Permission, completion, and stuck alerts",
         "Tap cycles actions; it glances at your cursor"
       ]
     }
@@ -72,6 +72,13 @@
       "notes": {
         "zh-Hans": "新增 doze 打盹动作：闭眼、缓慢呼吸、冒一个小 Z，空闲 30 秒后更容易出现；鼠标移动时机器人会轻微前倾、眼睛跟随光标。doze 也加入点击轮播。",
         "en": "Adds a doze nap: eyes shut, slow breathing, one pixel Z, more likely after 30 seconds idle; the robot now leans slightly and glances toward the mouse cursor. Doze joins the tap cycle."
+      }
+    },
+    "1.5.0": {
+      "date": "2026-12-10",
+      "notes": {
+        "zh-Hans": "新增系统通知：点击右下角铃铛开启。面板隐藏时，Claude 等待确认、长任务完成、工具超过 10 分钟无进展都会提醒；点击通知回到机器人并恢复等待气泡。",
+        "en": "Adds system notifications: enable them with the bottom-right bell. While the panel is hidden, Claude permission waits, long task completions, and tools with no progress for 10 minutes trigger reminders; clicking one returns to the robot and restores the waiting bubble."
       }
     }
   }

@@ -54,7 +54,19 @@
         "toolWeb": "Looking something up",
         "toolTask": "Starting a subagent",
         "toolTodo": "Updating the todo list",
-        "toolOther": "Using a tool"
+        "toolOther": "Using a tool",
+        "notifyOn": "Enable notifications",
+        "notifyOff": "Disable notifications",
+        "notifyEnabled": "Notifications on",
+        "notifyDisabled": "Notifications off",
+        "notifyDenied": "Notification permission is needed",
+        "notifyWaitingTitle": "Claude needs you",
+        "notifyWaitingBody": "Claude is waiting for your confirmation.",
+        "notifyDoneTitle": "Claude finished a task",
+        "notifyDoneBody": "{duration} · {count} tool calls",
+        "notifyDuration": "{minutes}m {seconds}s",
+        "notifyStuckTitle": "Claude may be stuck",
+        "notifyStuckBody": "{tool} has been running for over {minutes} minutes."
       }
     }
   }
@@ -65,9 +77,10 @@
 <meta name="pinshell:size" content="200x200">
 <meta name="pinshell:radius" content="0">
 <meta name="pinshell:order" content="13">
+<meta name="pinshell:capability" content="notifications">
 <link rel="stylesheet" href="design-tokens.css">
 <!--
-  AGENT PROTOCOL · Claude 机器人 v1.4
+  AGENT PROTOCOL · Claude 机器人 v1.5
 
   Agent → page (pinshell_emit / PinShell emit):
     bot:hello      { name? }                          上线：挥手 + 问候
@@ -108,8 +121,13 @@
   conduct / juggle / ultrathink / wizard；点击机器人会按顺序切换动作；鼠标移动时
   身体和眼睛会轻微朝光标倾斜。
   Claude Code 可用 hooks 驱动：UserPromptSubmit → bot:prompt（prompt 含 ultrathink 时
-  追加 bot:animate ultrathink）；PreToolUse → bot:task running；Notification → bot:waiting；
-  Stop → bot:celebrate；SessionStart → bot:hello；SessionEnd → bot:reset。
+  追加 bot:animate ultrathink）；PreToolUse → bot:task running；Notification → bot:waiting
+  （带 message 与 notification_type）；Stop → bot:celebrate；SessionStart → bot:hello；
+  SessionEnd → bot:reset。
+
+  系统通知：点击右下角铃铛开启（首次会请求模板同意与 macOS 授权）。面板隐藏时：
+  Notification(permission_prompt) → 「需要你确认」；Stop 且本轮超过 60 秒 → 「完成了一轮任务」；
+  工具运行超过 10 分钟没有新事件 → 「可能卡住了」。点击通知会回到机器人，并恢复等待气泡。
 
   Clawd 角色设计归属 Anthropic；这是社区模板，与 Anthropic 无官方隶属关系。
 
@@ -511,6 +529,32 @@
     flex: none;
   }
 
+  .notify {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    z-index: 4;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--stats-border);
+    border-radius: 50%;
+    background: var(--stats-bg);
+    color: var(--stats-ink);
+    cursor: pointer;
+    opacity: 0.42;
+    transition: opacity 0.18s ease, color 0.18s ease, transform 0.12s ease;
+  }
+  .notify:hover { opacity: 1; color: var(--bubble-ink); }
+  .notify:active { transform: scale(0.9); }
+  .notify.on { opacity: 0.9; color: var(--clawd); }
+  .notify svg { width: 12px; height: 12px; display: block; }
+  .notify:focus-visible { outline: 2px solid var(--ps-primary-focus); outline-offset: 1px; opacity: 1; }
+  .notify[hidden] { display: none; }
+
   /* ── 状态动画 ─────────────────────────────────────────────── */
   @keyframes breathe {
     0%, 100% { transform: scale(1, 1); }
@@ -900,13 +944,15 @@
   <span id="statsText"></span>
 </button>
 
+<button class="notify" id="notify" type="button" hidden></button>
+
 <script src="pinshell-i18n.js"></script>
 <script>window.PS = window.PS || { lang: 'zh-Hans', locale: 'zh-Hans', languages: [], get: function (k, f) { return f; }, t: function (k, f) { return f; }, list: function (k, f) { return f || []; }, apply: function () {} };</script>
 <script>
 (function () {
   'use strict';
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var MOODS = ['idle', 'working', 'thinking', 'happy', 'excited', 'sleepy', 'worried', 'alert', 'waiting', 'sleeping'];
   var ANIMATIONS = [
     'jump', 'spin', 'shake', 'dance', 'wave', 'nod', 'dizzy', 'bounce', 'roll', 'sparkle',
@@ -929,6 +975,18 @@
   var progressFill = document.getElementById('progressFill');
   var statsBtn = document.getElementById('stats');
   var statsText = document.getElementById('statsText');
+  var notifyBtn = document.getElementById('notify');
+
+  var NOTIFY_KEY = 'pinshell.claude-bot.notify.v1';
+  var NOTIFY_MIN_TURN_MS = 60 * 1000;
+  var NOTIFY_STUCK_MS = 10 * 60 * 1000;
+  var notifications = (window.pinshell && window.pinshell.notifications
+    && window.pinshell.notifications.supported) ? window.pinshell.notifications : null;
+  var notifyEnabled = loadNotifyEnabled();
+  var notifyPermissionReady = false;
+  var panelVisible = true;
+  var turnStartedAt = 0;
+  var turnToolCount = 0;
 
   var state = {
     mood: 'idle',
@@ -1018,6 +1076,152 @@
       toolOther: '调用工具中'
     }[key] || '调用工具中';
     return PS.t(key, fallback);
+  }
+
+  // ── 系统通知 ─────────────────────────────────────────────────
+  var BELL_ON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a4 4 0 0 1 8 0c0 3 1.2 4 1.6 4.4.2.2 0 .6-.3.6H2.7c-.3 0-.5-.4-.3-.6C2.8 10.5 4 9.5 4 6.5Z"/><path d="M6.5 13.2a1.6 1.6 0 0 0 3 0"/></svg>';
+  var BELL_OFF = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a4 4 0 0 1 8 0c0 3 1.2 4 1.6 4.4.2.2 0 .6-.3.6H2.7c-.3 0-.5-.4-.3-.6C2.8 10.5 4 9.5 4 6.5Z"/><path d="M6.5 13.2a1.6 1.6 0 0 0 3 0"/><path d="M2.5 2.5 13.5 13.5"/></svg>';
+
+  function loadNotifyEnabled() {
+    try { return localStorage.getItem(NOTIFY_KEY) === '1'; } catch (error) { return false; }
+  }
+  function saveNotifyEnabled() {
+    try { localStorage.setItem(NOTIFY_KEY, notifyEnabled ? '1' : '0'); } catch (error) {}
+  }
+  function renderNotifyButton() {
+    if (!notifyBtn) { return; }
+    notifyBtn.hidden = !notifications;
+    if (!notifications) { return; }
+    notifyBtn.classList.toggle('on', notifyEnabled);
+    notifyBtn.innerHTML = notifyEnabled ? BELL_ON : BELL_OFF;
+    var label = PS.t(notifyEnabled ? 'notifyOff' : 'notifyOn',
+      notifyEnabled ? '关闭通知' : '开启通知');
+    notifyBtn.title = label;
+    notifyBtn.setAttribute('aria-label', label);
+    notifyBtn.setAttribute('aria-pressed', String(notifyEnabled));
+  }
+  function cancelNotifications() {
+    if (!notifications) { return; }
+    ['claude-waiting', 'claude-done', 'claude-stuck'].forEach(function (id) {
+      notifications.cancel(id);
+    });
+  }
+  function setNotifyEnabled(next, persist) {
+    notifyEnabled = !!next;
+    if (persist !== false) { saveNotifyEnabled(); }
+    if (!notifyEnabled) {
+      notifyPermissionReady = false;
+      cancelNotifications();
+    }
+    renderNotifyButton();
+  }
+  function permissionFailure(result) {
+    return !!result && result.ok === false
+      && (result.reason === 'template-denied' || result.reason === 'system-denied'
+          || result.reason === 'disabled');
+  }
+  function showNotifyHint(text) {
+    showBubble(text, { duration: 2600 });
+  }
+  async function toggleNotify() {
+    if (!notifications) { return; }
+    if (notifyEnabled) {
+      setNotifyEnabled(false);
+      showNotifyHint(PS.t('notifyDisabled', '通知已关闭'));
+      return;
+    }
+    var result = await notifications.requestPermission();
+    if (result && result.ok) {
+      notifyPermissionReady = true;
+      setNotifyEnabled(true);
+      showNotifyHint(PS.t('notifyEnabled', '通知已开启'));
+    } else {
+      setNotifyEnabled(false);
+      showNotifyHint(PS.t('notifyDenied', '需要通知权限'));
+    }
+  }
+  function syncNotifyPermission() {
+    if (!notifications || !notifyEnabled) {
+      notifyPermissionReady = false;
+      renderNotifyButton();
+      return;
+    }
+    notifications.permission().then(function (result) {
+      var systemReady = !!result && (result.system === 'authorized'
+        || result.system === 'provisional' || result.system === 'ephemeral');
+      var ready = !!result && result.ok && result.template === 'granted'
+        && result.master !== false && systemReady;
+      notifyPermissionReady = ready;
+      if (!ready) {
+        setNotifyEnabled(false);
+      } else {
+        renderNotifyButton();
+      }
+    });
+  }
+  function formatDuration(ms) {
+    var totalSeconds = Math.max(0, Math.round(ms / 1000));
+    var minutes = Math.floor(totalSeconds / 60);
+    var seconds = totalSeconds % 60;
+    return PS.t('notifyDuration', '{minutes} 分 {seconds} 秒')
+      .replace('{minutes}', String(minutes))
+      .replace('{seconds}', String(seconds));
+  }
+  function notifyWaiting(data) {
+    if (!notifyEnabled || !notifyPermissionReady || !notifications || panelVisible) { return; }
+    if (data && data.type === 'idle_prompt') { return; }
+    var text = truncate(data && data.text, 120)
+      || PS.t('notifyWaitingBody', 'Claude 正在等你确认');
+    notifications.cancel('claude-waiting');
+    notifications.send({
+      id: 'claude-waiting',
+      title: PS.t('notifyWaitingTitle', 'Claude 需要你确认'),
+      body: text,
+      sound: true,
+      data: { kind: 'waiting', text: text }
+    }).then(function (result) {
+      if (permissionFailure(result)) { setNotifyEnabled(false); }
+    });
+  }
+  function notifyDone() {
+    if (!notifyEnabled || !notifyPermissionReady || !notifications
+        || panelVisible || !turnStartedAt) { return; }
+    var elapsed = Date.now() - turnStartedAt;
+    if (elapsed < NOTIFY_MIN_TURN_MS) { return; }
+    var body = PS.t('notifyDoneBody', '{duration} · {count} 次工具调用')
+      .replace('{duration}', formatDuration(elapsed))
+      .replace('{count}', String(turnToolCount));
+    notifications.cancel('claude-done');
+    notifications.send({
+      id: 'claude-done',
+      title: PS.t('notifyDoneTitle', 'Claude 完成了一轮任务'),
+      body: body,
+      sound: true,
+      data: { kind: 'done', elapsedMs: elapsed, toolCount: turnToolCount }
+    }).then(function (result) {
+      if (permissionFailure(result)) { setNotifyEnabled(false); }
+    });
+  }
+  function cancelStuckNotification() {
+    if (notifications) { notifications.cancel('claude-stuck'); }
+  }
+  function scheduleStuckNotification(tool) {
+    if (!notifyEnabled || !notifyPermissionReady || !notifications) { return; }
+    var minutes = Math.round(NOTIFY_STUCK_MS / 60000);
+    var body = PS.t('notifyStuckBody', '{tool} 已经运行超过 {minutes} 分钟，没有新进展')
+      .replace('{tool}', toolLabel(tool))
+      .replace('{minutes}', String(minutes));
+    notifications.cancel('claude-stuck');
+    notifications.schedule({
+      id: 'claude-stuck',
+      title: PS.t('notifyStuckTitle', 'Claude 可能卡住了'),
+      body: body,
+      trigger: { after: NOTIFY_STUCK_MS / 1000 },
+      sound: false,
+      data: { kind: 'stuck', tool: String(tool || '') }
+    }).then(function (result) {
+      if (permissionFailure(result)) { setNotifyEnabled(false); }
+    });
   }
 
   // ── 情绪与存在状态 ───────────────────────────────────────────
@@ -1345,6 +1549,10 @@
     state.task = null;
     hideBubble();
     setMood('thinking', Math.min(Math.max(Number(data.holdMs) || 60000, 1000), 10 * 60 * 1000));
+    turnStartedAt = Date.now();
+    turnToolCount = 0;
+    if (notifications) { notifications.cancel('claude-waiting'); }
+    cancelStuckNotification();
   }
 
   function handleWaiting(data) {
@@ -1353,6 +1561,8 @@
     setMood('waiting', 0);
     playOneShot('attention');
     showBubble(truncate(data.text, 80) || PS.t('taskWaiting', '需要你确认'), { duration: 0 });
+    cancelStuckNotification();
+    notifyWaiting(data);
   }
 
   function showTaskBubble() {
@@ -1371,6 +1581,13 @@
     wake(false);
     var status = String(data.status || 'running');
     var label = truncate(data.label, 80) || (data.tool ? toolLabel(data.tool) : '');
+
+    if (status === 'running') {
+      turnToolCount += 1;
+      scheduleStuckNotification(data.tool);
+    } else {
+      cancelStuckNotification();
+    }
 
     if (status === 'done' || status === 'failed') {
       state.task = null;
@@ -1406,6 +1623,11 @@
   function handleCelebrate(data) {
     data = data || {};
     wake(false);
+    notifyDone();
+    turnStartedAt = 0;
+    turnToolCount = 0;
+    if (notifications) { notifications.cancel('claude-waiting'); }
+    cancelStuckNotification();
     state.task = null;
     flashSparkles();
     playOneShot('jump');
@@ -1416,6 +1638,8 @@
   function handleAlert(data) {
     data = data || {};
     wake(false);
+    if (notifications) { notifications.cancel('claude-waiting'); }
+    cancelStuckNotification();
     playOneShot('shake');
     setMood('alert', 3200);
     showBubble(truncate(data.text, 96) || PS.t('taskFailed', '出错了'), { duration: 3200 });
@@ -1426,6 +1650,9 @@
     hideBubble();
     setMood('idle', 0);
     state.lastEventAt = Date.now();
+    turnStartedAt = 0;
+    turnToolCount = 0;
+    cancelNotifications();
   }
 
   function fallAsleep() {
@@ -1539,6 +1766,29 @@
   bridge.on('agent:message', function (data) { handleSay(data); });
   bridge.on('agent:presence', applyPresence);
 
+  bridge.on('notification:click', function (payload) {
+    // App 已经加载/展示了本模板；等待通知点击后恢复等待气泡。
+    var data = payload && payload.data ? payload.data : payload;
+    if (data && data.kind === 'waiting') {
+      handleWaiting({ text: data.text || '', type: 'permission_prompt' });
+    }
+  });
+
+  bridge.onLoad?.(function (data) {
+    panelVisible = !data || data.visible !== false;
+    renderNotifyButton();
+    syncNotifyPermission();
+  });
+  bridge.onShow?.(function () { panelVisible = true; });
+  bridge.onHide?.(function () { panelVisible = false; });
+
+  if (notifyBtn) {
+    notifyBtn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      toggleNotify();
+    });
+  }
+
   // ── 指针与键盘 ───────────────────────────────────────────────
   stage.addEventListener('click', function () { tap('body'); });
   stage.addEventListener('keydown', function (event) {
@@ -1584,6 +1834,8 @@
   // ── 启动 ─────────────────────────────────────────────────────
   updateTitle();
   applyMood('idle');
+  renderNotifyButton();
+  syncNotifyPermission();
   window.setInterval(checkSleep, CHECK_SLEEP_MS);
   scheduleAmbient();
 
@@ -1601,7 +1853,7 @@
     hasStats: !!state.stats,
     moods: MOODS.slice(),
     animations: ANIMATIONS.slice(),
-    features: ['mood', 'task', 'prompt', 'waiting', 'animate', 'celebrate', 'alert', 'stats', 'presence', 'pet-alias', 'pixel-bubble', 'ambient', 'tap-cycle', 'hover-follow']
+    features: ['mood', 'task', 'prompt', 'waiting', 'animate', 'celebrate', 'alert', 'stats', 'presence', 'pet-alias', 'pixel-bubble', 'ambient', 'tap-cycle', 'hover-follow', 'notifications']
   });
 
   // 调试/验收用：window.ClaudeBot.state()
@@ -1614,7 +1866,8 @@
         waiting: state.waiting,
         hasStats: !!state.stats,
         task: state.task,
-        stats: state.stats
+        stats: state.stats,
+        notifications: notifyEnabled
       };
     },
     say: handleSay,
