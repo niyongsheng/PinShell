@@ -12,13 +12,13 @@
     "zh-Hans": {
       "meta": {
         "name": "工作日历",
-        "description": "农历、节假日与调休，支持 .ics 订阅。"
+        "description": "农历、节假日与调休，支持 .ics 订阅与日程提醒。"
       }
     },
     "en": {
       "meta": {
         "name": "Workday Calendar",
-        "description": "Workday calendar with lunar dates, holidays and .ics."
+        "description": "Workday calendar with lunar dates, holidays, .ics and event reminders."
       },
       "ui": {
         "prev": "Previous month",
@@ -34,8 +34,21 @@
         "workday": "Workday",
         "monthView": "Month view",
         "settings": "Calendar settings",
-        "sheetTitle": "Workday calendar feed",
+        "sheetTitle": "Calendar settings",
         "feedHint": "Paste an .ics URL for a holiday or workday calendar. Events, holidays and shift days are read from it.",
+        "notifyTitle": "Reminders",
+        "notifyHint": "Send a system notification before timed events. All-day entries are skipped.",
+        "notifyOff": "Off",
+        "notify5": "5 min",
+        "notify15": "15 min",
+        "notify30": "30 min",
+        "notifyRequesting": "Requesting notification permission…",
+        "notifyPermissionNeeded": "Reminders need notification permission.",
+        "notifyDenied": "Notifications are off. Allow them for PinShell in System Settings.",
+        "notifyMasterOff": "PinShell's notification master switch is off.",
+        "notifyTemplateDenied": "Notifications for this template were denied.",
+        "notifyRequestFailed": "Could not enable reminders. Try again.",
+        "remindIn": "In {n} min",
         "urlPlaceholder": "https://example.com/holiday.ics",
         "sync": "Sync",
         "remove": "Remove",
@@ -94,11 +107,12 @@
 }
 </script>
 <title>工作日历</title>
-<meta name="description" content="农历、节假日与调休，支持 .ics 订阅。">
+<meta name="description" content="农历、节假日与调休，支持 .ics 订阅与日程提醒。">
 <meta name="pinshell:size" content="320x472">
 <meta name="pinshell:position" content="top">
 <meta name="pinshell:radius" content="18">
 <meta name="pinshell:order" content="11">
+<meta name="pinshell:capability" content="notifications">
 <link rel="stylesheet" href="design-tokens.css">
 <!--
   AGENT PROTOCOL · work-calendar
@@ -117,6 +131,8 @@
                     优先级：holidays > 订阅源 > 内置节假日。
     calendar:feed   { url?: "https://….ics", refresh?: true }  设置或立即刷新订阅
     calendar:today  {}                                         回到今天
+    notification:click { id, data: { date, start, title } }     用户点击本模板的提醒；
+                                                                页面会跳到该日并打开详情
 
   Page -> agent (pinshell_poll_events / pinshell_await_event):
     calendar:ready     { version, month, today, weekStart, feed, lunar }
@@ -129,6 +145,9 @@
   更远年份请订阅 .ics 或通过 calendar:set 推送。日历订阅会读取 DTSTART/DTEND 时间、
   LOCATION 与 DESCRIPTION，并在月视图下方按天分组显示。滚轮在日程列表内滚动、在月视图
   上翻月；顶栏圆点按钮回到今天。
+
+  通知提醒：设置里开启后，按 5 / 15 / 30 分钟提前量为未来 60 天内带 start 的日程排期，
+  只用系统通知（跨隐藏/退出）；全天条目与节假日不提醒。排期按 id 对账，数据变化后自动更新。
 -->
 <style>
   * { box-sizing: border-box; }
@@ -615,6 +634,75 @@
   .sheet .row button:active { transform: var(--ps-press-scale); }
   .sheet .row button:focus-visible { outline: 2px solid var(--ps-primary-focus); outline-offset: 1px; }
 
+  /* ---------- 通知提醒 ---------- */
+  .sheet .notify {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--hairline);
+  }
+  .sheet .notify-head {
+    margin-bottom: 6px;
+    font-size: 10.5px; font-weight: 600;
+    color: var(--ink-strong);
+  }
+  .sheet .seg { display: flex; gap: 4px; }
+  .sheet .seg button {
+    flex: 1;
+    height: 24px;
+    padding: 0;
+    font: inherit; font-size: 10px; font-weight: 600;
+    color: var(--ink-muted);
+    background: var(--btn-bg);
+    border: 0; border-radius: var(--ps-radius-xs);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sheet .seg button[aria-pressed="true"] { background: var(--ps-primary); color: #fff; }
+  .sheet .seg button:hover { filter: brightness(1.12); }
+  .sheet .seg button:active { transform: var(--ps-press-scale); }
+  .sheet .seg button:focus-visible { outline: 2px solid var(--ps-primary-focus); outline-offset: 1px; }
+  .sheet .notify .hint { margin: 5px 0 0; }
+  .sheet .status:empty { min-height: 0; margin-top: 0; }
+
+  /* ---------- 页内提醒（面板可见时系统横幅会被抑制） ---------- */
+  .remind-toast {
+    position: absolute; left: 12px; right: 12px; top: 9px;
+    display: none;
+    align-items: center; gap: 8px;
+    padding: 7px 10px;
+    background: var(--sheet-bg);
+    border: 1px solid var(--sheet-border);
+    border-radius: var(--ps-radius-sm);
+    box-shadow: var(--ps-shadow-float);
+    z-index: 4;
+    cursor: pointer;
+  }
+  .remind-toast[data-open="true"] { display: flex; animation: remind-in 0.18s ease; }
+  @keyframes remind-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+  }
+  .remind-bell {
+    flex: none;
+    display: flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: var(--event-card);
+    color: var(--accent-soft);
+  }
+  .remind-bell svg { width: 11px; height: 11px; }
+  .remind-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .remind-title {
+    font-size: 10.5px; font-weight: 650; line-height: 1.25;
+    color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .remind-sub {
+    font-size: 9px; line-height: 1.25;
+    color: var(--ink-faint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
   /* ---------- 日程详情浮层 ---------- */
   .event-sheet {
     max-height: calc(100% - 4px);
@@ -688,6 +776,16 @@
     </div>
   </header>
 
+  <div class="remind-toast" id="remindToast" data-open="false" role="status" aria-live="polite">
+    <span class="remind-bell" aria-hidden="true">
+      <svg viewBox="0 0 12 12"><path d="M3.4 5.1a2.6 2.6 0 0 1 5.2 0c0 2 .7 2.8 1.1 3.2H2.3c.4-.4 1.1-1.2 1.1-3.2Z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M5 10a1 1 0 0 0 2 0" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+    </span>
+    <span class="remind-copy">
+      <span class="remind-title" id="remindTitle"></span>
+      <span class="remind-sub" id="remindSub"></span>
+    </span>
+  </div>
+
   <div class="weekdays" id="weekdays" aria-hidden="true"></div>
   <div class="grid" id="grid" role="grid" aria-label="日期"></div>
 
@@ -697,7 +795,7 @@
 
   <div class="sheet-wrap" id="sheetWrap" data-open="false" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <div class="sheet">
-      <h2 id="sheetTitle" data-i18n="sheetTitle">订阅工作日历</h2>
+      <h2 id="sheetTitle" data-i18n="sheetTitle">日历设置</h2>
       <p class="hint" data-i18n="feedHint">粘贴节假日 / 工作日历的 .ics 链接。日程、节假日与班次都会从它读取。</p>
       <label for="feedUrl" hidden>URL</label>
       <input id="feedUrl" type="url" spellcheck="false" autocomplete="off"
@@ -707,6 +805,17 @@
         <button type="button" class="primary" id="feedSync" data-i18n="sync">同步</button>
         <button type="button" id="feedRemove" data-i18n="remove">移除</button>
         <button type="button" id="sheetClose" data-i18n="close">关闭</button>
+      </div>
+      <div class="notify" id="notifyBlock" hidden>
+        <div class="notify-head" data-i18n="notifyTitle">通知提醒</div>
+        <div class="seg" id="notifySeg" role="group" data-i18n-aria-label="notifyTitle" aria-label="通知提醒">
+          <button type="button" data-lead="0" data-i18n="notifyOff" aria-pressed="true">不提醒</button>
+          <button type="button" data-lead="5" data-i18n="notify5" aria-pressed="false">5 分钟</button>
+          <button type="button" data-lead="15" data-i18n="notify15" aria-pressed="false">15 分钟</button>
+          <button type="button" data-lead="30" data-i18n="notify30" aria-pressed="false">30 分钟</button>
+        </div>
+        <p class="hint" data-i18n="notifyHint">日程开始前发送系统通知；全天日程不提醒。</p>
+        <div class="status" id="notifyStatus"></div>
       </div>
     </div>
   </div>
@@ -744,13 +853,20 @@
 
   var PREF_WEEKSTART = 'pinshell.work-calendar.weekStart';
   var PREF_FEED = 'pinshell.work-calendar.feed';
+  var PREF_NOTIFY = 'pinshell.work-calendar.notifyLead';
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
   var FEED_TTL = 12 * 3600 * 1000;      // 12 小时后自动刷新
   var MAX_EVENTS = 400;                 // 订阅条目上限
   var AGENDA_DAYS = 7;                  // 日程列表覆盖选中日起 7 天
   var MAX_ITEMS = 8;                    // 单日富日程上限
-  var VERSION = '1.1.1';
+  var VERSION = '1.3.0';
+  var NOTIFY_LEADS = [0, 5, 15, 30];    // 分钟；0 = 关闭
+  var NOTIFY_HORIZON_DAYS = 60;         // 扫描未来 60 天，实际受系统每模板 16 条限制
+  var NOTIFY_MAX = 12;                  // 系统每模板限 16 条，留出替换余量
+  var NOTIFY_PREFIX = 'wc-';
+  var notifyApi = (window.pinshell && window.pinshell.notifications &&
+    window.pinshell.notifications.supported) ? window.pinshell.notifications : null;
 
   function t(key, fallback, vars) {
     if (PSapi && typeof PSapi.t === 'function') return PSapi.t(key, fallback, vars);
@@ -965,6 +1081,29 @@
   var agendaMap = Object.create(null);     // Agent 推送的日程（与节假日分开，便于整表替换 / 清空）
   var feed = loadFeed();                    // { url, updatedAt, days }
   var syncState = { status: 'idle', message: '', at: feed && feed.updatedAt };
+  var notifyLead = readNotifyLead();        // 日程开始前多少分钟提醒；0 = 关闭
+  var notifyAllowed = false;                // 模板同意 + 系统授权 + 总开关都允许
+  var notifyReconcileToken = 0;
+  var pageVisible = true;                   // 生命周期可见性：决定是否显示页内提醒
+  var remindToastTimer = 0;
+  var remindHideTimer = 0;
+  var remindCurrent = null;
+
+  function readNotifyLead() {
+    try {
+      var minutes = parseInt(localStorage.getItem(PREF_NOTIFY), 10);
+      return NOTIFY_LEADS.indexOf(minutes) >= 0 ? minutes : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function saveNotifyLead(minutes) {
+    try {
+      if (minutes > 0) localStorage.setItem(PREF_NOTIFY, String(minutes));
+      else localStorage.removeItem(PREF_NOTIFY);
+    } catch (e) {}
+  }
 
   function readWeekStart() {
     try {
@@ -1016,6 +1155,12 @@
   var eventWhere = document.getElementById('eventWhere');
   var eventWhereText = document.getElementById('eventWhereText');
   var eventNotes = document.getElementById('eventNotes');
+  var notifyBlock = document.getElementById('notifyBlock');
+  var notifySeg = document.getElementById('notifySeg');
+  var notifyStatus = document.getElementById('notifyStatus');
+  var remindToast = document.getElementById('remindToast');
+  var remindTitleEl = document.getElementById('remindTitle');
+  var remindSubEl = document.getElementById('remindSub');
   var lastAgendaKey = '';
 
   /* ================= 数据合并 ================= */
@@ -1157,6 +1302,244 @@
 
   function agendaTitles(key) {
     return storedForKey(key).map(function (item) { return item.title; }).slice(0, MAX_ITEMS);
+  }
+
+  /* ================= 通知提醒 ================= */
+  function setNotifyStatus(text, tone) {
+    if (!notifyStatus) return;
+    notifyStatus.textContent = text || '';
+    notifyStatus.dataset.tone = tone || 'muted';
+  }
+
+  function updateNotifyUI() {
+    if (!notifyBlock) return;
+    if (!notifyApi) {
+      notifyBlock.hidden = true;
+      return;
+    }
+    notifyBlock.hidden = false;
+    var buttons = notifySeg ? notifySeg.querySelectorAll('button[data-lead]') : [];
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].setAttribute('aria-pressed',
+        +buttons[i].dataset.lead === notifyLead ? 'true' : 'false');
+    }
+  }
+
+  function refreshNotifyPermission() {
+    if (!notifyApi) {
+      notifyAllowed = false;
+      return Promise.resolve(false);
+    }
+    return notifyApi.permission().then(function (res) {
+      notifyAllowed = !!(res && res.ok === true && res.master === true &&
+        res.template === 'granted' &&
+        ['authorized', 'provisional', 'ephemeral'].indexOf(res.system) >= 0);
+      return notifyAllowed;
+    }).catch(function () {
+      notifyAllowed = false;
+      return false;
+    });
+  }
+
+  function notifyPermissionMessage(res) {
+    var reason = res && res.reason;
+    if (reason === 'disabled') {
+      return t('notifyMasterOff', 'PinShell 的通知总开关已关闭。');
+    }
+    if (reason === 'template-denied') {
+      return t('notifyTemplateDenied', '已拒绝此模板的通知。');
+    }
+    if (reason === 'system-denied') {
+      return t('notifyDenied', '通知权限未开启，请在系统设置中允许 PinShell 通知。');
+    }
+    return t('notifyRequestFailed', '开启提醒失败，请稍后重试。');
+  }
+
+  // 只读检查，不主动弹授权框；授权由设置里的选项显式触发。
+  function refreshNotifyStatus() {
+    if (!notifyApi || notifyLead <= 0) {
+      setNotifyStatus('', 'muted');
+      return Promise.resolve();
+    }
+    return notifyApi.permission().then(function (res) {
+      if (!res || res.ok !== true) {
+        notifyAllowed = false;
+        return;
+      }
+      notifyAllowed = !!(res.master === true && res.template === 'granted' &&
+        ['authorized', 'provisional', 'ephemeral'].indexOf(res.system) >= 0);
+      if (!res.master) {
+        setNotifyStatus(t('notifyMasterOff', 'PinShell 的通知总开关已关闭。'), 'error');
+        return;
+      }
+      if (res.template === 'denied') {
+        setNotifyStatus(t('notifyTemplateDenied', '已拒绝此模板的通知。'), 'error');
+        return;
+      }
+      if (res.system === 'denied') {
+        setNotifyStatus(t('notifyDenied', '通知权限未开启，请在系统设置中允许 PinShell 通知。'), 'error');
+        return;
+      }
+      if (!notifyAllowed) {
+        setNotifyStatus(t('notifyPermissionNeeded', '提醒需要通知权限。'), 'error');
+        return;
+      }
+      setNotifyStatus('', 'muted');
+    }).catch(function () { notifyAllowed = false; });
+  }
+
+  function reminderCandidates(now) {
+    if (!notifyLead) return [];
+    var leadMs = notifyLead * 60000;
+    var base = parseDate(TODAY) || new Date();
+    var out = [];
+    var seen = Object.create(null);
+
+    for (var i = 0; i < NOTIFY_HORIZON_DAYS; i++) {
+      var date = addDays(base, i);
+      var key = ymd(date);
+      var items = dayItems(key, date);
+      for (var j = 0; j < items.length; j++) {
+        var item = items[j];
+        if (!item || item.allDay || !item.start) continue;
+        if (item.kind === 'holiday' || item.kind === 'workday') continue;
+        var m = /^(\d{2}):(\d{2})$/.exec(item.start);
+        if (!m) continue;
+        var startAt = new Date(date.getFullYear(), date.getMonth(), date.getDate(),
+          +m[1], +m[2], 0, 0).getTime();
+        var fireAt = startAt - leadMs;
+        if (!isFinite(fireAt) || fireAt <= now + 5000) continue;
+        var dedupe = key + '|' + item.start + '|' + item.title;
+        if (seen[dedupe]) continue;
+        seen[dedupe] = true;
+
+        var id = NOTIFY_PREFIX + key.replace(/-/g, '') + '-' +
+          item.start.replace(':', '') + '-' + out.length;
+        var when = item.start + (item.end ? '–' + item.end : '');
+        out.push({
+          id: id,
+          fireAt: fireAt,
+          lead: notifyLead,
+          payload: {
+            id: id,
+            title: item.title,
+            body: item.location ? when + ' · ' + item.location : when,
+            sound: true,
+            trigger: { at: fireAt },
+            data: { date: key, start: item.start, title: item.title }
+          }
+        });
+      }
+    }
+
+    out.sort(function (a, b) { return a.fireAt - b.fireAt; });
+    return out.slice(0, NOTIFY_MAX);
+  }
+
+  // 用稳定 id 对账：取消不再需要的、补齐缺失或时间变化的。
+  function reconcileReminders() {
+    if (!notifyApi || notifyLead <= 0) {
+      armReminderToast([]);
+      return Promise.resolve();
+    }
+    var token = ++notifyReconcileToken;
+    return refreshNotifyPermission().then(function (allowed) {
+      if (!allowed || token !== notifyReconcileToken) {
+        armReminderToast([]);
+        return;
+      }
+      var desired = reminderCandidates(Date.now());
+      armReminderToast(desired);
+      var byId = Object.create(null);
+      desired.forEach(function (candidate) { byId[candidate.id] = candidate; });
+
+      return notifyApi.pending().then(function (res) {
+        if (token !== notifyReconcileToken) return;
+        if (!res || res.ok !== true || !Array.isArray(res.notifications)) return;
+        var existing = Object.create(null);
+        res.notifications.forEach(function (n) {
+          if (n && typeof n.id === 'string' && n.id.indexOf(NOTIFY_PREFIX) === 0) {
+            existing[n.id] = n;
+          }
+        });
+        Object.keys(existing).forEach(function (id) {
+          if (!byId[id]) notifyApi.cancel(id);
+        });
+        desired.forEach(function (candidate) {
+          if (token !== notifyReconcileToken) return;
+          var current = existing[candidate.id];
+          if (current && Math.abs((+current.fireAt || 0) - candidate.fireAt) < 1000) return;
+          var request = notifyApi.schedule(candidate.payload);
+          if (request && typeof request.catch === 'function') request.catch(function () {});
+        });
+      });
+    }).catch(function () {});
+  }
+
+  var notifySoonTimer = 0;
+  function scheduleRemindersSoon() {
+    clearTimeout(notifySoonTimer);
+    notifySoonTimer = setTimeout(reconcileReminders, 250);
+  }
+
+  /* ================= 页内提醒 ================= */
+  // 模板在屏幕上时 App 只把系统通知放进通知中心，不再弹横幅；
+  // 这时由页面自己提示，隐藏时交给系统横幅。
+  function hideReminderToast() {
+    clearTimeout(remindHideTimer);
+    remindHideTimer = 0;
+    remindCurrent = null;
+    if (remindToast) remindToast.dataset.open = 'false';
+  }
+
+  function showReminderToast(candidate) {
+    if (!candidate || !remindToast) return;
+    if (!pageVisible || document.visibilityState === 'hidden') return;
+    remindCurrent = candidate;
+    remindTitleEl.textContent = candidate.payload.title;
+    remindSubEl.textContent = t('remindIn', '{n} 分钟后', { n: candidate.lead || notifyLead }) +
+      ' · ' + candidate.payload.data.start;
+    remindToast.dataset.open = 'true';
+    clearTimeout(remindHideTimer);
+    remindHideTimer = setTimeout(hideReminderToast, 8000);
+  }
+
+  function armReminderToast(candidates) {
+    clearTimeout(remindToastTimer);
+    remindToastTimer = 0;
+    var next = candidates && candidates[0];
+    if (!next) return;
+    var delay = next.fireAt - Date.now();
+    // setTimeout 的上限约 24.8 天；更远的提醒等下次对账再武装。
+    if (delay < 0 || delay > 2147483647) return;
+    remindToastTimer = setTimeout(function () {
+      showReminderToast(next);
+      armReminderToast(candidates.slice(1));
+    }, delay);
+  }
+
+  function openReminderEvent(data) {
+    if (!data || typeof data.date !== 'string') return;
+    var date = parseDate(data.date);
+    if (!date) return;
+    selected = data.date;
+    view = startOfMonth(date);
+    render();
+    var items = dayItems(data.date, date);
+    var match = null;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].title === data.title && items[i].start === data.start) {
+        match = items[i];
+        break;
+      }
+    }
+    if (match) openEventSheet(match, date);
+    bridge.emit('calendar:select', {
+      date: data.date,
+      holiday: entryFor(data.date, date),
+      events: agendaTitles(data.date),
+      items: items
+    });
   }
 
   /* ================= 渲染 ================= */
@@ -1555,6 +1938,12 @@
   });
   document.getElementById('eventClose').addEventListener('click', closeEventSheet);
 
+  remindToast.addEventListener('click', function () {
+    if (!remindCurrent) return;
+    openReminderEvent(remindCurrent.payload.data);
+    hideReminderToast();
+  });
+
   document.getElementById('prev').addEventListener('click', function () { navigate(-1); });
   document.getElementById('next').addEventListener('click', function () { navigate(1); });
   document.getElementById('todayBtn').addEventListener('click', goToday);
@@ -1758,6 +2147,7 @@
       feed.updatedAt = Date.now();
       saveFeed();
       render();
+      scheduleRemindersSoon();
       setStatus(t('synced', '已同步 {n} 条 · {when}', { n: count, when: t('justNow', '刚刚') }), 'ok');
       bridge.emit('calendar:feed', { status: 'ok', count: count, message: '' });
       return true;
@@ -1771,6 +2161,8 @@
 
   function openSheet() {
     feedUrlInput.value = feed.url;
+    updateNotifyUI();
+    refreshNotifyStatus();
     if (feed.url) {
       setStatus(feed.updatedAt
         ? t('synced', '已同步 {n} 条 · {when}', { n: Object.keys(feed.days).length, when: new Date(feed.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) })
@@ -1812,7 +2204,42 @@
     feedUrlInput.value = '';
     setStatus(t('neverSynced', '尚未同步'), 'muted');
     render();
+    scheduleRemindersSoon();
     bridge.emit('calendar:feed', { status: 'ok', count: 0, message: 'removed' });
+  });
+
+  notifySeg.addEventListener('click', function (e) {
+    var button = e.target.closest ? e.target.closest('button[data-lead]') : null;
+    if (!button || !notifyApi) return;
+    var lead = parseInt(button.dataset.lead, 10) || 0;
+    if (lead === notifyLead && (lead === 0 || notifyAllowed)) return;
+
+    if (lead === 0) {
+      notifyLead = 0;
+      saveNotifyLead(0);
+      notifyReconcileToken++;
+      clearTimeout(remindToastTimer);
+      remindToastTimer = 0;
+      hideReminderToast();
+      updateNotifyUI();
+      setNotifyStatus('', 'muted');
+      notifyApi.cancelAll();
+      return;
+    }
+
+    setNotifyStatus(t('notifyRequesting', '正在请求通知权限…'), 'muted');
+    notifyApi.requestPermission().then(function (res) {
+      if (!res || res.ok !== true) {
+        updateNotifyUI();
+        setNotifyStatus(notifyPermissionMessage(res), 'error');
+        return;
+      }
+      notifyLead = lead;
+      saveNotifyLead(lead);
+      updateNotifyUI();
+      setNotifyStatus('', 'muted');
+      reconcileReminders();
+    });
   });
 
   /* ================= Agent 协议 ================= */
@@ -1906,7 +2333,10 @@
       agendaMap = takeEvents(data.events);
       changed = true;
     }
-    if (changed) render();
+    if (changed) {
+      render();
+      scheduleRemindersSoon();
+    }
   });
 
   bridge.on('calendar:feed', function (data) {
@@ -1922,6 +2352,10 @@
   });
 
   bridge.on('calendar:today', goToday);
+
+  bridge.on('notification:click', function (payload) {
+    openReminderEvent(payload && payload.data ? payload.data : payload);
+  });
 
   /* ================= 跨天 ================= */
   // 模板长时间常驻跨过午夜时，TODAY 会过期，蓝色“今天”会停在昨天。
@@ -1961,17 +2395,39 @@
   }
 
   bridge.onLoad?.(function (data) {
-    setTodayActive(!data || data.visible !== false);
+    pageVisible = !data || data.visible !== false;
+    setTodayActive(pageVisible);
+    reconcileReminders();
   });
-  bridge.onShow?.(function () { setTodayActive(true); });
-  bridge.onHide?.(function () { setTodayActive(false); });
-  bridge.onUnload?.(function () { setTodayActive(false); });
+  bridge.onShow?.(function () {
+    pageVisible = true;
+    setTodayActive(true);
+    reconcileReminders();
+  });
+  bridge.onHide?.(function () {
+    pageVisible = false;
+    hideReminderToast();
+    setTodayActive(false);
+  });
+  bridge.onUnload?.(function () {
+    pageVisible = false;
+    hideReminderToast();
+    setTodayActive(false);
+  });
 
   scheduleToday();
+  // 提醒按 60 天窗口对账；定期补齐已投递后空出的名额。
+  setInterval(function () {
+    if (notifyLead > 0) reconcileReminders();
+  }, 10 * 60 * 1000);
 
   /* ================= 启动 ================= */
   renderWeekdays();
+  updateNotifyUI();
   render();
+
+  if (notifyLead > 0) reconcileReminders();
+  else if (notifyApi) notifyApi.cancelAll();
 
   if (feed.url && feed.updatedAt && (Date.now() - feed.updatedAt) > FEED_TTL) {
     syncFeed(true);
