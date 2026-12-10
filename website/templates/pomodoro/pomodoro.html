@@ -38,7 +38,12 @@
         "skip": "Skip to next phase",
         "streakPrefix": "Completed",
         "streakSuffix": "pomodoros",
-        "streakSuffixOne": "pomodoro"
+        "streakSuffixOne": "pomodoro",
+        "notifyFocusTitle": "Focus complete",
+        "notifyFocusShortBody": "Take a {minutes}-minute break, then come back.",
+        "notifyFocusLongBody": "Take a {minutes}-minute long break and recharge.",
+        "notifyBreakTitle": "Break over",
+        "notifyBreakBody": "Ready for the next focus round?"
       }
     }
   }
@@ -49,6 +54,7 @@
 <meta name="pinshell:size" content="280x320">
 <meta name="pinshell:radius" content="20">
 <meta name="pinshell:order" content="6">
+<meta name="pinshell:capability" content="notifications, notifications-session">
 <link rel="stylesheet" href="design-tokens.css">
 <style>
   * { box-sizing: border-box; }
@@ -335,6 +341,11 @@
   };
   const STORAGE_KEY = 'pinshell.pomodoro.v1';
   const bridge = window.pinshell || { emit() {}, on() {}, log() {} };
+  const notifications = (window.pinshell && window.pinshell.notifications
+    && window.pinshell.notifications.supported) ? window.pinshell.notifications : null;
+  const NOTIFY_ID = 'phase-end';
+  // 面板隐藏时由系统通知负责声音，页面内的 Web Audio 不再重复响。
+  let panelVisible = true;
 
   const els = {
     panel: document.getElementById('panel'),
@@ -363,6 +374,61 @@
 
   function duration(phase) {
     return PHASES[phase].minutes * 60 * 1000;
+  }
+
+  // 阶段结束提醒交给系统排期：面板收起或 App 退出后仍会准时送达；
+  // 切换到其他模板时会话型提醒由 App 取消。
+  function nextPhaseAfter(finished) {
+    if (finished !== 'focus') return 'focus';
+    const nextCycle = Math.min(state.cycle + 1, CONFIG.cycle);
+    return nextCycle >= CONFIG.cycle ? 'long' : 'short';
+  }
+
+  function notificationCopy(finished, next) {
+    if (finished === 'focus') {
+      const minutes = PHASES[next].minutes;
+      const key = next === 'long' ? 'notifyFocusLongBody' : 'notifyFocusShortBody';
+      const fallback = next === 'long'
+        ? '休息 {minutes} 分钟，好好放松一下。'
+        : '休息 {minutes} 分钟，回来再战。';
+      return {
+        title: PS.t('notifyFocusTitle', '专注结束'),
+        body: PS.t(key, fallback).replace('{minutes}', minutes),
+      };
+    }
+    return {
+      title: PS.t('notifyBreakTitle', '休息结束'),
+      body: PS.t('notifyBreakBody', '开始下一轮专注吧。'),
+    };
+  }
+
+  function schedulePhaseNotification() {
+    if (!notifications || !state.running || !state.endsAt) return;
+    const finished = state.phase;
+    const next = nextPhaseAfter(finished);
+    const copy = notificationCopy(finished, next);
+    notifications.schedule({
+      id: NOTIFY_ID,
+      title: copy.title,
+      body: copy.body,
+      trigger: { at: state.endsAt },
+      data: { phase: finished, next },
+    });
+  }
+
+  function cancelPhaseNotification() {
+    if (notifications) notifications.cancel(NOTIFY_ID);
+  }
+
+  async function reconcilePhaseNotification() {
+    if (!notifications || !state.running || !state.endsAt) return;
+    if (state.endsAt <= Date.now()) return;
+    const permission = await notifications.permission();
+    if (!permission.ok || permission.template !== 'granted') return;
+    if (!['authorized', 'provisional', 'ephemeral'].includes(permission.system)) return;
+    const pending = await notifications.pending();
+    if (pending.ok && pending.notifications.some(item => item.id === NOTIFY_ID)) return;
+    schedulePhaseNotification();
   }
 
   function loadState() {
@@ -504,6 +570,7 @@
     render(true);
     saveState();
     emitChanged();
+    schedulePhaseNotification();
   }
 
   function pause() {
@@ -514,6 +581,7 @@
     render(true);
     saveState();
     emitChanged();
+    cancelPhaseNotification();
   }
 
   function toggle() {
@@ -528,6 +596,7 @@
     render(true);
     saveState();
     emitChanged();
+    cancelPhaseNotification();
   }
 
   function finishPhase(options) {
@@ -553,6 +622,7 @@
     state.running = false;
     state.endsAt = null;
 
+    cancelPhaseNotification();
     render(true);
     saveState();
     bridge.emit('pomodoro:complete', {
@@ -564,7 +634,7 @@
     emitChanged();
 
     if (!silent) {
-      if (CONFIG.chime) playChime(wasFocus);
+      if (CONFIG.chime && panelVisible) playChime(wasFocus);
       flash();
     }
   }
@@ -584,6 +654,7 @@
     state.remaining = duration(next);
     state.running = false;
     state.endsAt = null;
+    cancelPhaseNotification();
     render(true);
     saveState();
     bridge.emit('pomodoro:skip', { from: current, to: next });
@@ -663,6 +734,23 @@
     if (!document.hidden) tick();
   });
 
+  if (window.pinshell && window.pinshell.onShow) {
+    window.pinshell.onShow(() => {
+      panelVisible = true;
+      tick();
+    });
+  }
+  if (window.pinshell && window.pinshell.onHide) {
+    window.pinshell.onHide(() => {
+      panelVisible = false;
+    });
+  }
+
+  bridge.on('notification:click', () => {
+    unlockAudio();
+    tick();
+  });
+
   // agent 控制：PinShell emit pomodoro:command '{"action":"start|pause|toggle|reset|skip"}'
   bridge.on('pomodoro:command', data => {
     const action = typeof data === 'string' ? data : data && data.action;
@@ -690,6 +778,7 @@
   }
 
   setInterval(tick, 250);
+  reconcilePhaseNotification();
 </script>
 </body>
 </html>

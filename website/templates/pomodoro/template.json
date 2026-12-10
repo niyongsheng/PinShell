@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "pomodoro",
-  "version": "1.1.0",
-  "releaseDate": "2026-11-24",
-  "minAppVersion": "1.4.0",
+  "version": "1.2.1",
+  "releaseDate": "2026-12-10",
+  "minAppVersion": "1.9.0",
   "category": "focus",
   "tags": [
     "timer",
@@ -20,6 +20,7 @@
       "highlights": [
         "专注、短休与长休",
         "四轮一个长休",
+        "阶段结束系统通知",
         "Agent 可发送指令"
       ]
     },
@@ -28,11 +29,19 @@
       "highlights": [
         "Focus, short break, long break",
         "Long break every four rounds",
+        "System notifications when a phase ends",
         "Agent commands"
       ]
     }
   },
   "changelog": {
+    "1.2.1": {
+      "date": "2026-12-10",
+      "notes": {
+        "zh-Hans": "提醒范围收敛：阶段结束通知只在番茄模板为当前页面时保留；切换到其他模板时会取消待投递提醒，已投递的提醒仍留在通知中心。",
+        "en": "Reminder scope: phase-end notifications are kept only while the Pomodoro template is the active page; switching away cancels pending reminders, while delivered ones stay in Notification Center."
+      }
+    },
     "1.0.0": {
       "date": "2026-11-23",
       "notes": {
@@ -45,6 +54,13 @@
       "notes": {
         "zh-Hans": "支持浅色与深色外观自适应。",
         "en": "Adds light and dark appearance support."
+      }
+    },
+    "1.2.0": {
+      "date": "2026-12-10",
+      "notes": {
+        "zh-Hans": "新增系统通知：面板收起或 App 退出后，阶段结束仍会提醒。",
+        "en": "Adds system notifications so phase endings still reach you when the panel is hidden or PinShell is closed."
       }
     }
   }
