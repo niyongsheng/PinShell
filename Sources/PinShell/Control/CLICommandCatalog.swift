@@ -42,7 +42,7 @@ enum CLICommandCatalog {
                        consoleExample: "PinShell status --json",
                        consoleDescriptionKey: "console.cli.command.status"),
         CLICommandSpec(usage: "templates [--json]",
-                       summary: "List templates and declared providers",
+                       summary: "List templates with declared providers and capabilities",
                        consoleExample: "PinShell templates --json",
                        consoleDescriptionKey: "console.cli.command.templates"),
         CLICommandSpec(usage: "hooks <install|status|uninstall> [--json]",

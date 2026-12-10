@@ -118,8 +118,16 @@ public enum MCPPromptCatalog {
       <meta name="pinshell:order" content="10">
     Position accepts top-left|top|top-right|left|center|right|bottom-left|bottom|bottom-right, or "x,y".
     Add <meta name="pinshell:provider" content="system-stats"> to receive the app's built-in
-    system:stats while visible (no external script). App -> page hooks: pinshell.onShow/onHide/
-    onResize/onLoad/onUnload. Providers are opt-in capabilities, not arbitrary shell hooks.
+    system:stats while visible (no external script). Add
+    <meta name="pinshell:capability" content="notifications"> to use
+    window.pinshell.notifications (send/schedule/cancel/pending/requestPermission) after the user approves it.
+    Add "notifications-session" next to notifications when pending reminders should be canceled
+    once the template is no longer the current page (e.g. a timer); calendars usually omit it.
+    Only installed templates in the templates folder may request notifications; documents
+    written with pinshell_html are temporary and cannot. App -> page hooks: pinshell.onShow/onHide/
+    onResize/onLoad/onUnload. Providers and capabilities are opt-in declarations, not arbitrary
+    shell hooks; scheduled notifications survive hide/reload/app quit unless the template
+    declares notifications-session, so do not rely on setTimeout for long timers.
     Order is the template library sort key; lower values sort first.
 
     Localization (for templates worth keeping):
@@ -213,18 +221,21 @@ public enum MCPPromptCatalog {
         without asking first; prefer buttons + pinshell_await_event over typed questions. \
         Keep panels small, close them when done, and never repeat what chat already says. \
         Call pinshell_templates first and reuse an installed template when it fits; its providers \
-        field lists native data sources (e.g. system-stats), so avoid pushing duplicate fields. \
+        field lists native data sources (e.g. system-stats), so avoid pushing duplicate fields, and \
+        its capabilities field lists user-consented native actions (e.g. notifications). \
         Read its protocol comment before pushing events; app -> page lifecycle hooks are \
         pinshell.onLoad/onShow/onHide/onResize/onUnload. pinshell_html renders HTML in an isolated \
         agent folder (inline its assets); pinshell_eval updates the live DOM; pinshell_emit and \
         pinshell_await_event / pinshell_poll_events exchange events (cursor + type/name filters); \
         pinshell_state reads the panel's shared state. \
-        Window hints: <meta name="pinshell:size|position|passthrough|opacity|radius|order|provider">. \
+        Window hints: <meta name="pinshell:size|position|passthrough|opacity|radius|order|provider|capability">. \
         Templates support pinshell:title/subtitle lang variants and pinshell-i18n.js; \
         window.pinshell.language is the app language. \
         window.pinshell: setSize, setPosition, setPassthrough, setOpacity, setRadius, \
-        getState, setState, patchState, ready/input/submit/cancel, emit, on, log, and an \
-        https-only fetch. \
+        getState, setState, patchState, ready/input/submit/cancel, emit, on, log, an \
+        https-only fetch, and notifications (send/schedule/cancel/pending/requestPermission, \
+        only when an installed template declares pinshell:capability=notifications and the user \
+        approves; pinshell_html documents are excluded). \
         If the desktop pet is installed, it can be driven with pet:* events; use the pet-companion \
         prompt to connect it to your work. \
         Reply in \(userLanguageName) (the OS language) and write on-screen copy in the app \
@@ -495,7 +506,7 @@ public enum MCPPromptCatalog {
            pinshell_templates first and choose the closest file.
         2. Modify the complete HTML document. Preserve unless the change explicitly overrides:
            - <title>, <meta name="description">, and every <meta name="pinshell:*"> value,
-             including size/position/passthrough/opacity/radius/order/provider;
+             including size/position/passthrough/opacity/radius/order/provider/capability;
            - <html lang> and the pinshell:title/pinshell:subtitle variants for other languages;
            - lifecycle hook subscriptions (onLoad/onShow/onHide/onResize/onUnload);
            - design-tokens.css and pinshell-i18n.js references, PINSHELL_STRINGS dictionaries,

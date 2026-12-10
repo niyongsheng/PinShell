@@ -426,7 +426,8 @@ final class ControlHost {
                     "height": .number(item.size.height)
                 ]),
                 "order": item.order == Int.max ? .null : .number(Double(item.order)),
-                "providers": .array(item.providers.map { .string($0) })
+                "providers": .array(item.providers.map { .string($0) }),
+                "capabilities": .array(item.capabilities.map { .string($0) })
             ])
         }
         return .object(["templates": .array(templates)])

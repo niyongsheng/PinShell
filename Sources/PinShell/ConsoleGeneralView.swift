@@ -5,10 +5,15 @@ final class ConsoleGeneralView: NSView, ConsoleServicePage {
     private let service: TemplateLibraryService
     private let sourcesContainer = NSView()
     private let sourcesStack = NSStackView()
+    private let notificationsContainer = NSView()
+    private let notificationsStack = NSStackView()
     private let analyticsSwitch = NSSwitch()
     private var addSourceSheet: AddTemplateLibrarySheetController?
     private var lastStatuses: [TemplateLibraryService.SourceStatus]?
     private var lastRefreshing = false
+    private var notificationSystemStatus: String?
+    private var notificationStatusRequestInFlight = false
+    private var lastNotificationsSignature: String?
 
     init(service: TemplateLibraryService) {
         self.service = service
@@ -26,6 +31,8 @@ final class ConsoleGeneralView: NSView, ConsoleServicePage {
 
     func refresh() {
         rebuildSourcesIfNeeded()
+        requestNotificationSystemStatus()
+        rebuildNotificationsIfNeeded()
     }
 
     // MARK: - 装配
@@ -42,10 +49,15 @@ final class ConsoleGeneralView: NSView, ConsoleServicePage {
         sourcesStack.spacing = 0
         sourcesStack.pinEdges(to: sourcesContainer)
 
+        notificationsStack.orientation = .vertical
+        notificationsStack.alignment = .leading
+        notificationsStack.spacing = 0
+        notificationsStack.pinEdges(to: notificationsContainer)
+
         let appearance = buildAppearanceGroup()
         let privacy = buildPrivacyGroup()
 
-        for view in [header, appearance, sourcesContainer, privacy] {
+        for view in [header, appearance, notificationsContainer, sourcesContainer, privacy] {
             page.addSection(view)
         }
     }
@@ -106,6 +118,141 @@ final class ConsoleGeneralView: NSView, ConsoleServicePage {
             title: NSLocalizedString("console.general.privacy.title", comment: ""))
         group.addRow(row)
         return group
+    }
+
+    // MARK: - 模板系统通知
+
+    private func requestNotificationSystemStatus() {
+        guard !notificationStatusRequestInFlight else { return }
+        notificationStatusRequestInFlight = true
+        TemplateNotificationCenter.shared.systemAuthorization { [weak self] status in
+            guard let self else { return }
+            self.notificationStatusRequestInFlight = false
+            guard status != self.notificationSystemStatus else { return }
+            self.notificationSystemStatus = status
+            self.lastNotificationsSignature = nil
+            self.rebuildNotificationsIfNeeded()
+        }
+    }
+
+    private func notificationSignature() -> String {
+        let consents = templatesWithNotificationCapability().map {
+            "\($0.file):\(TemplateNotificationCenter.shared.consent(for: $0.file)?.rawValue ?? "unknown")"
+        }
+        return [
+            String(AppState.templateNotificationsEnabled),
+            notificationSystemStatus ?? "unknown",
+            consents.joined(separator: ",")
+        ].joined(separator: "|")
+    }
+
+    private func templatesWithNotificationCapability() -> [TemplateItem] {
+        TemplateStore.load().filter { $0.capabilities.contains("notifications") }
+    }
+
+    private func rebuildNotificationsIfNeeded(force: Bool = false) {
+        let signature = notificationSignature()
+        guard force || signature != lastNotificationsSignature else { return }
+        lastNotificationsSignature = signature
+
+        for view in notificationsStack.arrangedSubviews {
+            notificationsStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+
+        let group = SettingsGroupView(
+            title: NSLocalizedString("console.general.notifications.title", comment: ""),
+            footer: NSLocalizedString("console.general.notifications.footer", comment: ""))
+        group.addRow(makeNotificationsMasterRow())
+        group.addRow(makeNotificationPermissionRow())
+
+        let templates = templatesWithNotificationCapability()
+        if templates.isEmpty {
+            group.addRow(SettingsRowView(
+                title: NSLocalizedString("console.general.notifications.empty", comment: ""),
+                subtitle: NSLocalizedString("console.general.notifications.emptyHint", comment: ""),
+                leading: SettingsIconTile(symbol: "bell.slash",
+                                          tint: .secondaryLabelColor,
+                                          size: 22)))
+        } else {
+            for item in templates {
+                group.addRow(makeTemplateNotificationRow(item))
+            }
+        }
+        notificationsStack.addArrangedSubview(group)
+        group.widthAnchor.constraint(equalTo: notificationsStack.widthAnchor).isActive = true
+    }
+
+    private func makeNotificationsMasterRow() -> NSView {
+        let toggle = NSSwitch()
+        toggle.state = AppState.templateNotificationsEnabled ? .on : .off
+        toggle.target = self
+        toggle.action = #selector(templateNotificationsToggled(_:))
+        toggle.setAccessibilityLabel(
+            NSLocalizedString("console.general.notifications.master", comment: ""))
+        let tile = SettingsIconTile(symbol: "bell.badge.fill",
+                                    tint: ConsoleTheme.Color.info,
+                                    size: 22)
+        return SettingsRowView(
+            title: NSLocalizedString("console.general.notifications.master", comment: ""),
+            subtitle: NSLocalizedString("console.general.notifications.masterSubtitle",
+                                        comment: ""),
+            leading: tile,
+            accessory: toggle)
+    }
+
+    private func makeNotificationPermissionRow() -> NSView {
+        let (text, color) = notificationStatusText()
+        let button = NSButton(
+            title: NSLocalizedString("console.general.notifications.openSettings", comment: ""),
+            target: self,
+            action: #selector(openNotificationSettings))
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+        let tile = SettingsIconTile(symbol: "gearshape",
+                                    tint: ConsoleTheme.Color.info,
+                                    size: 22)
+        return SettingsRowView(
+            title: NSLocalizedString("console.general.notifications.system", comment: ""),
+            subtitle: NSLocalizedString("console.general.notifications.systemSubtitle",
+                                        comment: ""),
+            value: text,
+            valueColor: color,
+            leading: tile,
+            accessory: button)
+    }
+
+    private func makeTemplateNotificationRow(_ item: TemplateItem) -> NSView {
+        let toggle = TemplateNotificationSwitch()
+        toggle.templateFile = item.file
+        toggle.state = TemplateNotificationCenter.shared.consent(for: item.file) == .granted
+            ? .on : .off
+        toggle.isEnabled = AppState.templateNotificationsEnabled
+        toggle.target = self
+        toggle.action = #selector(templateNotificationToggled(_:))
+        toggle.setAccessibilityLabel(item.name)
+        let tile = SettingsIconTile(symbol: "bell",
+                                    tint: ConsoleTheme.Color.positive,
+                                    size: 22)
+        return SettingsRowView(
+            title: item.name,
+            subtitle: item.file,
+            leading: tile,
+            accessory: toggle)
+    }
+
+    private func notificationStatusText() -> (String, NSColor) {
+        switch notificationSystemStatus {
+        case "authorized", "provisional", "ephemeral":
+            return (NSLocalizedString("console.general.notifications.status.allowed",
+                                      comment: ""), ConsoleTheme.Color.positive)
+        case "denied":
+            return (NSLocalizedString("console.general.notifications.status.denied",
+                                      comment: ""), ConsoleTheme.Color.warning)
+        default:
+            return (NSLocalizedString("console.general.notifications.status.notRequested",
+                                      comment: ""), .secondaryLabelColor)
+        }
     }
 
     // MARK: - 来源列表
@@ -289,6 +436,37 @@ final class ConsoleGeneralView: NSView, ConsoleServicePage {
         Analytics.shared.isEnabled = sender.state == .on
     }
 
+    @objc private func templateNotificationsToggled(_ sender: NSSwitch) {
+        AppState.templateNotificationsEnabled = sender.state == .on
+        if sender.state == .off {
+            TemplateNotificationCenter.shared.cancelAllTemplates()
+        }
+        lastNotificationsSignature = nil
+        rebuildNotificationsIfNeeded(force: true)
+    }
+
+    @objc private func templateNotificationToggled(_ sender: TemplateNotificationSwitch) {
+        guard let file = sender.templateFile else { return }
+        if sender.state == .on {
+            TemplateNotificationCenter.shared.setConsent(.granted, for: file)
+            TemplateNotificationCenter.shared.requestSystemAuthorization { [weak self] _ in
+                guard let self else { return }
+                self.lastNotificationsSignature = nil
+                self.requestNotificationSystemStatus()
+                self.rebuildNotificationsIfNeeded(force: true)
+            }
+        } else {
+            TemplateNotificationCenter.shared.setConsent(.denied, for: file)
+            TemplateNotificationCenter.shared.cancelAll(templateKey: file)
+        }
+        lastNotificationsSignature = nil
+        rebuildNotificationsIfNeeded(force: true)
+    }
+
+    @objc private func openNotificationSettings() {
+        TemplateNotificationCenter.shared.openSystemNotificationSettings()
+    }
+
     @objc private func appearanceChanged(_ sender: NSSegmentedControl) {
         let index = sender.selectedSegment
         guard AppAppearance.allCases.indices.contains(index) else { return }
@@ -309,6 +487,12 @@ final class ConsoleGeneralView: NSView, ConsoleServicePage {
         }
         return NSLocalizedString(key, comment: "")
     }
+}
+
+// MARK: - 通知模板开关
+
+private final class TemplateNotificationSwitch: NSSwitch {
+    var templateFile: String?
 }
 
 // MARK: - 来源移除按钮

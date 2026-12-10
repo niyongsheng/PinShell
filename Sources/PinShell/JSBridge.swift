@@ -15,11 +15,14 @@ final class JSBridge: NSObject, WKScriptMessageHandler {
                                 languages: [String],
                                 templateLanguage: String?,
                                 providers: [String],
+                                capabilities: [String],
                                 session: String,
                                 initialState: JSONValue) -> String {
         let escapedLanguage = JSLiteral.string(appLanguage)
         let languagesJSON = JSLiteral.strings(languages)
         let providersJSON = JSLiteral.strings(providers)
+        let capabilitiesJSON = JSLiteral.strings(capabilities)
+        let notificationsDeclared = capabilities.contains("notifications") ? "true" : "false"
         let templateLanguageJSON = templateLanguage.map(JSLiteral.string) ?? "null"
         let sessionJSON = JSLiteral.string(session)
         let initialStateJSON = ControlWire.jsonText(initialState)
@@ -47,12 +50,46 @@ final class JSBridge: NSObject, WKScriptMessageHandler {
       }
       var session = \#(sessionJSON);
       var state = \#(initialStateJSON);
+      var notificationSeq = 0;
+      var notificationPending = {};
+      var notificationsDeclared = \#(notificationsDeclared);
+      function notificationRequest(op, options) {
+        if (!notificationsDeclared) {
+          return Promise.resolve({ ok: false, reason: 'unsupported' });
+        }
+        return new Promise(function (resolve) {
+          var id = String(++notificationSeq);
+          notificationPending[id] = resolve;
+          post({ action: 'notification', op: op, id: id, options: clone(options || {}) });
+        });
+      }
+      window.__pinshellNotificationResult = function (id, resultJson) {
+        var resolve = notificationPending[id];
+        if (!resolve) { return; }
+        delete notificationPending[id];
+        var result = resultJson;
+        try { result = JSON.parse(resultJson); } catch (e) {
+          result = { ok: false, reason: 'invalid-response' };
+        }
+        resolve(result);
+      };
+      var notifications = {
+        supported: notificationsDeclared,
+        permission: function () { return notificationRequest('permission', {}); },
+        requestPermission: function () { return notificationRequest('requestPermission', {}); },
+        send: function (options) { return notificationRequest('send', options); },
+        schedule: function (options) { return notificationRequest('schedule', options); },
+        cancel: function (id) { return notificationRequest('cancel', { id: String(id) }); },
+        cancelAll: function () { return notificationRequest('cancelAll', {}); },
+        pending: function () { return notificationRequest('pending', {}); }
+      };
       var pinshell = {
-        version: '2',
+        version: '3',
         session: session,
         language: \#(escapedLanguage),
         languages: \#(languagesJSON),
         providers: \#(providersJSON),
+        capabilities: \#(capabilitiesJSON),
         templateLanguage: \#(templateLanguageJSON),
         getState: function () {
           return clone(state);
@@ -114,6 +151,7 @@ final class JSBridge: NSObject, WKScriptMessageHandler {
           pinshell.on('lifecycle:' + String(name), callback);
         }
       };
+      pinshell.notifications = notifications;
       var fetchSeq = 0;
       var fetchPending = {};
       pinshell.fetch = function (url, options) {
@@ -188,6 +226,17 @@ final class JSBridge: NSObject, WKScriptMessageHandler {
             guard let name = payload["name"]?.stringValue, !name.isEmpty else { return }
             controller?.broadcast(.emit(name: String(name.prefix(256)),
                                         data: payload["data"] ?? .null))
+
+        case "notification":
+            guard let op = payload["op"]?.stringValue,
+                  let requestID = payload["id"]?.stringValue,
+                  !requestID.isEmpty,
+                  requestID.count <= 64 else { return }
+            controller?.handleNotificationRequest(
+                op: op,
+                requestID: requestID,
+                options: payload["options"] ?? .object([:])
+            )
 
         case "setState":
             controller?.setPanelState(payload["state"] ?? .object([:]))

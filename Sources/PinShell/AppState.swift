@@ -12,6 +12,7 @@ enum AppState {
     private static let kAnalyticsEnabled = "analyticsEnabled"
     private static let kAppearance = "appAppearance"
     private static let kBundledSeedVersion = "bundledSeedVersion"
+    private static let kTemplateNotifications = "templateNotificationsEnabled"
 
     static var windowFrame: NSRect? {
         get {
@@ -81,6 +82,14 @@ enum AppState {
     static var bundledSeedVersion: Int {
         get { UserDefaults.standard.integer(forKey: kBundledSeedVersion) }
         set { UserDefaults.standard.set(newValue, forKey: kBundledSeedVersion) }
+    }
+
+    /// 模板系统通知总开关；默认开启，具体模板仍需单独同意与系统授权。
+    static var templateNotificationsEnabled: Bool {
+        get {
+            UserDefaults.standard.object(forKey: kTemplateNotifications) as? Bool ?? true
+        }
+        set { UserDefaults.standard.set(newValue, forKey: kTemplateNotifications) }
     }
 }
 

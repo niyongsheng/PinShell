@@ -41,6 +41,19 @@ final class HTMLTemplateMetadataTests: XCTestCase {
         XCTAssertEqual(metadata.providers, ["system-stats", "audio"])
     }
 
+    func testParsesNativeCapabilities() {
+        let html = """
+        <html><head>
+        <meta name="pinshell:capability" content="Notifications, Clipboard, notifications-session, notifications, bad name">
+        </head></html>
+        """
+
+        let metadata = HTMLTemplateMetadata.parse(html: html)
+
+        XCTAssertEqual(metadata.capabilities,
+                       ["notifications", "clipboard", "notifications-session"])
+    }
+
     func testIgnoresCommentedTagsAndSupportsOverrides() {
         let html = """
         <html><head>
@@ -120,6 +133,7 @@ final class HTMLTemplateMetadataTests: XCTestCase {
         XCTAssertNil(metadata.opacity)
         XCTAssertNil(metadata.radius)
         XCTAssertNil(metadata.order)
+        XCTAssertTrue(metadata.capabilities.isEmpty)
         XCTAssertTrue(metadata.windowSpec.isEmpty)
     }
 

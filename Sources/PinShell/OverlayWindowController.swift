@@ -84,6 +84,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     private var lifecycleVisible = false
     private var lifecycleResizeWork: DispatchWorkItem?
     private let templateProviders = TemplateProviderHost()
+    private var pendingNotificationEvent: (templateKey: String, name: String, data: JSONValue)?
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -198,6 +199,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     // MARK: - 对外接口
 
     var isWindowVisible: Bool { panel.isVisible }
+
+    /// 当前模板文件名；通知按它作用域与路由。
+    var currentTemplateKey: String? { currentURL?.lastPathComponent }
 
     func showWindow() {
         if displayMode == .menuBar {
@@ -398,6 +402,15 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     func loadHTML(_ url: URL, specOverride: WindowSpec? = nil, present: Bool = true) {
         let resolved = url.standardizedFileURL
         guard resolved.isRegularFile else { return }
+        // 同一模板的重载/重新应用保留提醒，避免取消与页面重新对账出现空窗。
+        if currentURL?.standardizedFileURL != resolved {
+            cancelSessionScopedNotifications()
+        }
+
+        if let pending = pendingNotificationEvent,
+           pending.templateKey != resolved.lastPathComponent {
+            pendingNotificationEvent = nil
+        }
         if pageIsLoaded {
             dispatchLifecycle("unload")
         }
@@ -411,7 +424,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         resetTransientWindowStyle()
         let metadata = applyDeclaredSpec(for: resolved)
         installBridgeScript(templateLanguage: metadata.resolvedLanguage,
-                            providers: metadata.providers)
+                            providers: metadata.providers,
+                            capabilities: availableCapabilities(for: resolved,
+                                                                metadata: metadata))
         webView.loadLocalHTMLFile(resolved)
         // 占位页只是首启兜底，不记为用户选择。
         if !Self.isPlaceholder(resolved) {
@@ -443,7 +458,8 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         resetTransientWindowStyle()
         let metadata = applyDeclaredSpec(for: url)
         installBridgeScript(templateLanguage: metadata.resolvedLanguage,
-                            providers: metadata.providers)
+                            providers: metadata.providers,
+                            capabilities: availableCapabilities(for: url, metadata: metadata))
         webView.loadLocalHTMLFile(url)
         syncTemplateRuntime()
     }
@@ -457,6 +473,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         lifecycleVisible = false
         templateProviders.update(declared: [], running: false)
         currentMetadata = HTMLTemplateMetadata()
+        pendingNotificationEvent = nil
         broadcast(.sessionEnded())
         currentURL = nil
         sessionSpecOverrides = nil
@@ -483,7 +500,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     }
 
     /// 每次导航前重装 documentStart 脚本；模板语言随文件变化。
-    private func installBridgeScript(templateLanguage: String?, providers: [String]) {
+    private func installBridgeScript(templateLanguage: String?,
+                                     providers: [String],
+                                     capabilities: [String]) {
         userContentController.removeAllUserScripts()
         userContentController.addUserScript(WKUserScript(
             source: JSBridge.injectionScript(
@@ -491,12 +510,34 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                 languages: LanguageTag.templatePreferredLanguages,
                 templateLanguage: templateLanguage,
                 providers: providers,
+                capabilities: capabilities,
                 session: sessionID,
                 initialState: panelState
             ),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
+    }
+
+    private static func isUserTemplateURL(_ url: URL) -> Bool {
+        let resolved = url.standardizedFileURL
+        guard !isPlaceholder(resolved) else { return false }
+        return resolved.deletingLastPathComponent()
+            == TemplateStore.userTemplatesDirectory().standardizedFileURL
+    }
+
+    /// 原生动作只开放给用户模板目录中的页面。
+    private func availableCapabilities(for url: URL,
+                                       metadata: HTMLTemplateMetadata) -> [String] {
+        guard !Self.isUserTemplateURL(url) else { return metadata.capabilities }
+        return metadata.capabilities.filter {
+            $0 != "notifications" && $0 != "notifications-session"
+        }
+    }
+
+    private var effectiveCapabilities: [String] {
+        guard let currentURL else { return [] }
+        return availableCapabilities(for: currentURL, metadata: currentMetadata)
     }
 
     /// 统一入口：size/position/passthrough/opacity/radius。
@@ -645,6 +686,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
         dispatchLifecycle("load")
         syncTemplateRuntime()
+        flushPendingNotificationEvent()
         onPageLoaded?()
         notifyStatusChanged()
     }
@@ -655,6 +697,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) else { return }
         pageIsLoaded = false
         lifecycleVisible = false
+        pendingNotificationEvent = nil
         templateProviders.update(declared: [], running: false)
         NSLog("PinShell load failed: %@", nsError.localizedDescription)
         broadcast(.error(nsError.localizedDescription))
@@ -751,6 +794,86 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
+    // MARK: - 模板系统通知
+
+    /// `notifications-session` 模板离开当前页面前，取消它尚未投递的提醒。
+    /// 必须在切换 currentURL 之前调用；此时 currentMetadata 仍属于旧模板。
+    private func cancelSessionScopedNotifications() {
+        guard let url = currentURL,
+              Self.isUserTemplateURL(url),
+              currentMetadata.capabilities.contains("notifications-session"),
+              let key = currentTemplateKey else { return }
+        TemplateNotificationCenter.shared.cancelPending(templateKey: key)
+    }
+
+    private var notificationContext: TemplateNotificationContext? {
+        guard let url = currentURL, Self.isUserTemplateURL(url) else { return nil }
+        let resolved = url.standardizedFileURL
+        let title = currentMetadata.title
+            ?? resolved.deletingPathExtension().lastPathComponent
+        return TemplateNotificationContext(key: resolved.lastPathComponent,
+                                           title: title,
+                                           url: resolved)
+    }
+
+    /// 页面 `pinshell.notifications.*` 的统一入口；capability 未声明时直接拒绝。
+    func handleNotificationRequest(op: String, requestID: String, options: JSONValue) {
+        guard let context = notificationContext,
+              availableCapabilities(for: context.url, metadata: currentMetadata)
+                .contains("notifications") else {
+            resolveNotificationRequest(
+                id: requestID,
+                result: .object(["ok": .bool(false), "reason": .string("unsupported")])
+            )
+            return
+        }
+        TemplateNotificationCenter.shared.handle(
+            op: op, options: options, context: context
+        ) { [weak self] result in
+            self?.resolveNotificationRequest(id: requestID, result: result)
+        }
+    }
+
+    private func resolveNotificationRequest(id: String, result: JSONValue) {
+        let json = ControlWire.jsonText(result)
+        let script = "if (window.__pinshellNotificationResult) { "
+            + "window.__pinshellNotificationResult(\(JSLiteral.string(id)), "
+            + "\(JSLiteral.string(json))); }"
+        webView.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    /// 用户点击通知（或后续的按钮动作）：切回/加载所属模板后派发事件。
+    func handleNotificationActivation(templateKey: String,
+                                      event: String,
+                                      data: JSONValue) {
+        let url = TemplateStore.userTemplatesDirectory()
+            .appendingPathComponent(templateKey)
+            .standardizedFileURL
+        if currentURL?.standardizedFileURL == url {
+            if pageIsLoaded {
+                if !panel.isVisible { showWindow() }
+                dispatchEvent(name: event, data: data)
+            } else {
+                pendingNotificationEvent = (templateKey, event, data)
+                if !panel.isVisible { showWindow() }
+            }
+            return
+        }
+        guard url.isRegularFile else {
+            showWindow()
+            return
+        }
+        pendingNotificationEvent = (templateKey, event, data)
+        loadHTML(url, present: true)
+    }
+
+    private func flushPendingNotificationEvent() {
+        guard let pending = pendingNotificationEvent,
+              currentURL?.lastPathComponent == pending.templateKey else { return }
+        pendingNotificationEvent = nil
+        dispatchEvent(name: pending.name, data: pending.data)
+    }
+
     /// CLI `eval`：返回可 JSON 化的 JS 结果。
     func evaluate(script: String, completion: @escaping (Result<JSONValue, EvaluationError>) -> Void) {
         webView.evaluateJavaScript(script) { result, error in
@@ -835,6 +958,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             "watching": .bool(watchEnabled && fileWatcher != nil),
             "displayMode": .string(displayMode.rawValue),
             "providers": .array(currentMetadata.providers.map { .string($0) }),
+            "capabilities": .array(effectiveCapabilities.map { .string($0) }),
             "providerActive": .array(templateProviders.activeIdentifiers.map { .string($0) }),
             "passthrough": .bool(effectivePassthroughEnabled),
             "opacity": .number(Double(panel.alphaValue)),

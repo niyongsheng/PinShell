@@ -16,6 +16,8 @@ struct TemplateItem: Equatable {
     let language: String?
     /// 模板声明的 App 原生 provider。
     let providers: [String]
+    /// 模板声明的原生能力（如 notifications）。
+    let capabilities: [String]
 
     var frameSize: NSSize { NSSize(width: size.width, height: size.height) }
 }
@@ -97,6 +99,8 @@ enum TemplateStore {
 
     @discardableResult
     static func deleteTemplate(at url: URL) throws -> Bool {
+        // 模板生命周期终结：连同它排期/已投递的系统通知、同意记录一起清理。
+        TemplateNotificationCenter.shared.forgetTemplate(templateKey: url.lastPathComponent)
         _ = try TemplateStorage.delete(name: url.lastPathComponent,
                                        in: url.deletingLastPathComponent())
         notifyTemplatesChanged(url)
@@ -149,7 +153,8 @@ enum TemplateStore {
                 spec: spec,
                 order: metadata.order ?? Int.max,
                 language: metadata.resolvedLanguage,
-                providers: metadata.providers
+                providers: metadata.providers,
+                capabilities: metadata.capabilities
             ))
         }
 

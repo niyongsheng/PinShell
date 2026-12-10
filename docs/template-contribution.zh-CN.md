@@ -180,6 +180,7 @@ PinShell 会在页面加载前应用这些窗口属性（尺寸、位置、穿�
 | `pinshell:radius` | 像素 | 可选窗口圆角。应与页面内部表面的圆角一致。 |
 | `pinshell:order` | 整数 ≥ 0 | 可选模板库排序键；在整个模板库中唯一。 |
 | `pinshell:provider` | `system-stats`，或逗号分隔的名称 | 可选的 App 原生数据 provider。只有 App 已注册的名称会运行；卡片隐藏时自动暂停。未知名称会被忽略。 |
+| `pinshell:capability` | `notifications`、`notifications-session`，或逗号分隔的名称 | 可选的原生能力声明。通知需要用户在首次使用时同意，并且只有用户模板目录中的模板可用。与 `notifications` 一起声明 `notifications-session` 时，模板不再是当前页面后会取消待投递提醒。未知名称会被忽略。 |
 
 ### 4.3 多语言
 
@@ -302,7 +303,8 @@ const bridge = window.pinshell || { emit() {}, on() {}, log() {} };
 | `bridge.onLifecycle(name, callback)` | App → 页面 | 订阅原始的 `lifecycle:<name>` 事件。 |
 
 此外还可以读取：`bridge.version`、`bridge.session`、`bridge.language`、`bridge.languages`、
-`bridge.providers`（模板声明的原生能力）、`bridge.templateLanguage`。
+`bridge.providers`（模板声明的原生数据源）、`bridge.capabilities`（模板声明的原生能力）、
+`bridge.templateLanguage`。
 
 ### 6.1 生命周期钩子
 
@@ -362,6 +364,85 @@ GPU、温度、风扇和磁盘读写暂未提供原生采集。
     example:ready { version }
     example:ping  { at }
 -->
+```
+
+### 6.3 系统通知
+
+模板可以让 macOS 通知中心主动提醒用户，例如番茄钟结束、桌面宠物提醒休息：
+
+```html
+<meta name="pinshell:capability" content="notifications">
+```
+
+这是能力声明，不是任意脚本钩子。只有声明后 `window.pinshell.notifications` 才可用；
+首次发送或排期时，PinShell 会先用一个确认框询问用户是否允许该模板发送通知，再请求
+macOS 授权。同意记录按模板文件名保存，可在控制台「通用 → 通知」或系统设置中关闭。
+
+如果提醒只应在模板是当前页面时存在（例如番茄钟），再声明 `notifications-session`：
+
+```html
+<meta name="pinshell:capability" content="notifications, notifications-session">
+```
+
+PinShell 会在模板被切换走时取消该模板的待投递提醒；已经投递的提醒仍留在通知中心。
+同一模板的重载/重新应用会保留排期。没有这个修饰时，排期会跨模板切换和 App 退出保留——
+日历提醒需要这种行为。
+
+| API | 方向 | 用途 |
+| --- | --- | --- |
+| `bridge.notifications.supported` | App → 页面 | 当前模板是否声明并可用通知。 |
+| `bridge.notifications.permission()` | 页面 → App | 返回 `{ system, template, master }`。 |
+| `bridge.notifications.requestPermission()` | 页面 → App | 显式请求模板同意与系统授权，不发送通知。 |
+| `bridge.notifications.send(options)` | 页面 → App | 立即投递一条通知。 |
+| `bridge.notifications.schedule(options)` | 页面 → App | 交给系统定时投递，跨隐藏/切换/退出；声明 `notifications-session` 时在切换走时取消。 |
+| `bridge.notifications.cancel(id)` / `cancelAll()` | 页面 → App | 取消本模板的排期与已投递通知。 |
+| `bridge.notifications.pending()` | 页面 → App | 本模板的待投递列表，用于重载后恢复 UI。 |
+| `bridge.on('notification:click', cb)` | App → 页面 | 用户点击通知，负载 `{ id, data }`。 |
+
+参数：
+
+```js
+{
+  id: 'focus-end',          // schedule 必填；同一 id 重排会替换
+  title: '专注结束',
+  body: '休息 5 分钟，回来再战。',
+  subtitle: '番茄时钟',      // 可选，默认模板标题
+  sound: true,              // 默认 true
+  trigger: { after: 1500 }, // 秒；或 { at: Date.now() + 1500_000 }
+  data: { phase: 'short' }  // ≤4KB，点击时原样回传
+}
+```
+
+生命周期约定：
+
+- `send` / `schedule` 只在模板页面加载期间可调用；页面卸载后不再接受。
+- `hide` **不会**取消排期。默认情况下切换模板、重载、退出 App 也不会取消——日历提醒需要
+  跨生命周期保留。如果提醒只属于当前模板页面，请声明 `notifications-session`，App 会在
+  切换走时取消待投递提醒。不要依赖 `onUnload`：桥消息到达时 App 可能已经在切换下一个
+  模板了。
+- 删除模板时，PinShell 会自动取消该模板的全部待投递与已投递通知。
+- 点击通知会加载/展示所属模板，并在页面加载后派发 `notification:click`。
+- 通知到达时，如果所属模板正显示在屏幕上，PinShell 只把它放进通知中心，不再重复弹横幅；
+  窗口隐藏时正常提醒。页面自己的完成态应作为首要反馈。
+- 排期由系统持久化；页面重载或 App 重启后用 `pending()` 对账，不要依赖 `setTimeout`。
+- 限制：`title` ≤120 字、`body` ≤800 字、`data` ≤4KB；每模板最多 16 条待投递，
+  全局最多 60 条；`send` 每模板约 5 秒一次。
+- 官网预览没有 `window.pinshell`；可降级到浏览器的 `window.Notification`，否则保留
+  页面内提示与声音。不要假设预览环境会授予通知权限。
+
+番茄钟示例（阶段开始时排期，阶段结束/暂停/重置时取消）：
+
+```js
+const notifications = window.pinshell?.notifications?.supported
+  ? window.pinshell.notifications : null;
+
+await notifications.schedule({
+  id: 'phase-end',
+  title: PS.t('notifyFocusTitle', '专注结束'),
+  body: PS.t('notifyFocusShortBody', '休息 5 分钟，回来再战。'),
+  trigger: { at: Date.now() + remainingMs },
+  data: { phase: state.phase }
+});
 ```
 
 ## 7. 本地预览与校验

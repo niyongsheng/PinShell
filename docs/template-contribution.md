@@ -186,6 +186,7 @@ page loads and re-applies them on show or reload. CLI flags may override them fo
 | `pinshell:radius` | pixels | Optional window corner radius. Match the surface radius inside the page. |
 | `pinshell:order` | integer ≥ 0 | Optional library sort key; unique across the library. |
 | `pinshell:provider` | `system-stats`, or comma-separated names | Optional native data providers. Only names registered by the app run; they pause when the card is hidden. Unknown names are ignored. |
+| `pinshell:capability` | `notifications`, `notifications-session`, or comma-separated names | Optional native capability declaration. Notifications require first-use user approval and are available only to installed templates. Add `notifications-session` alongside `notifications` to cancel pending reminders when the template is no longer the current page. Unknown names are ignored. |
 
 ### 4.3 Internationalization
 
@@ -314,8 +315,8 @@ const bridge = window.pinshell || { emit() {}, on() {}, log() {} };
 | `bridge.onLifecycle(name, callback)` | app → page | Subscribe to a raw `lifecycle:<name>` event. |
 
 Also available: `bridge.version`, `bridge.session`, `bridge.language`,
-`bridge.languages`, `bridge.providers` (native capabilities declared by the template), and
-`bridge.templateLanguage`.
+`bridge.languages`, `bridge.providers` (native data sources declared by the template),
+`bridge.capabilities` (native actions declared by the template), and `bridge.templateLanguage`.
 
 ### 6.1 Lifecycle hooks
 
@@ -377,6 +378,95 @@ Example:
     example:ready { version }
     example:ping  { at }
 -->
+```
+
+### 6.3 System notifications
+
+Templates can ask macOS Notification Center to reach the user, for example when a pomodoro
+finishes or a desktop pet wants to suggest a break:
+
+```html
+<meta name="pinshell:capability" content="notifications">
+```
+
+This is a capability declaration, not an arbitrary script hook. `window.pinshell.notifications`
+is available only after declaring it. On the first send or schedule, PinShell asks the user to
+approve notifications for this template, then requests macOS authorization. The approval is
+stored per template file and can be revoked in Console → General → Notifications or in System
+Settings.
+
+Add `notifications-session` when reminders should only exist while this template is the current
+page (for example, a Pomodoro timer):
+
+```html
+<meta name="pinshell:capability" content="notifications, notifications-session">
+```
+
+PinShell then cancels that template's pending notifications when it is switched away;
+notifications already delivered stay in Notification Center. Same-template reloads and
+re-applies keep their schedules. Without the modifier, schedules survive template switches and
+app quit, which is what calendar reminders need.
+
+| API | Direction | Purpose |
+| --- | --- | --- |
+| `bridge.notifications.supported` | app → page | Whether notifications are declared and available. |
+| `bridge.notifications.permission()` | page → app | Returns `{ system, template, master }`. |
+| `bridge.notifications.requestPermission()` | page → app | Explicitly requests template consent and system authorization without sending a notification. |
+| `bridge.notifications.send(options)` | page → app | Deliver a notification immediately. |
+| `bridge.notifications.schedule(options)` | page → app | Let the system deliver later; survives hide, template switches, and app quit unless the template declares `notifications-session`. |
+| `bridge.notifications.cancel(id)` / `cancelAll()` | page → app | Cancel this template's pending and delivered notifications. |
+| `bridge.notifications.pending()` | page → app | Pending notifications for this template, useful for restoring UI after reload. |
+| `bridge.on('notification:click', cb)` | app → page | The user clicked the notification; payload `{ id, data }`. |
+
+Options:
+
+```js
+{
+  id: 'focus-end',          // required for schedule; re-scheduling replaces the same id
+  title: 'Focus complete',
+  body: 'Take a 5-minute break, then come back.',
+  subtitle: 'Pomodoro',     // optional; defaults to the template title
+  sound: true,              // default true
+  trigger: { after: 1500 }, // seconds; or { at: Date.now() + 1500_000 }
+  data: { phase: 'short' }  // ≤4KB, returned unchanged on click
+}
+```
+
+Lifecycle rules:
+
+- `send` / `schedule` are accepted only while the template page is loaded.
+- `hide` does **not** cancel scheduled notifications. By default, template switches, reloads,
+  and app quit do not cancel them either — calendar reminders need to survive. Declare
+  `notifications-session` when pending reminders should be canceled on switch instead.
+  Do not rely on `onUnload` for this: the app may already be switching to the next template
+  when the page's bridge message arrives.
+- Deleting a template cancels all of its pending and delivered notifications automatically.
+- Clicking a notification loads/shows the owning template and dispatches `notification:click`
+  after the page has loaded.
+- If the owning template is on screen when a notification arrives, PinShell only files it in
+  Notification Center instead of showing a duplicate banner. Hidden windows alert normally.
+  The page's own completion state should remain the primary feedback.
+- The system persists schedules across page reloads and app restarts. Use `pending()` to
+  reconcile; do not rely on `setTimeout`.
+- Limits: `title` ≤120 chars, `body` ≤800 chars, `data` ≤4KB; at most 16 pending requests per
+  template and 60 globally; `send` is limited to roughly one per 5 seconds per template.
+- The website preview has no `window.pinshell`. Fall back to `window.Notification` when it is
+  available, otherwise keep the in-page cue and sound. Never assume the preview grants
+  notification permission.
+
+Pomodoro example (schedule when a phase starts; cancel on finish, pause, or reset):
+
+```js
+const notifications = window.pinshell?.notifications?.supported
+  ? window.pinshell.notifications : null;
+
+await notifications.schedule({
+  id: 'phase-end',
+  title: PS.t('notifyFocusTitle', 'Focus complete'),
+  body: PS.t('notifyFocusShortBody', 'Take a 5-minute break, then come back.'),
+  trigger: { at: Date.now() + remainingMs },
+  data: { phase: state.phase }
+});
 ```
 
 ## 7. Local preview and validation

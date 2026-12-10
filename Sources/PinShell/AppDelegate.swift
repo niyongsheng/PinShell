@@ -13,6 +13,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 官网深链可能早于启动完成到达，先缓冲。
     private var queuedDeepLink: URL?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // 必须早于 finishLaunching，才能接住「点击通知拉起 App」的响应。
+        TemplateNotificationCenter.shared.installAsDelegate()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 自动化截图时可用 PINSHELL_APPEARANCE=dark 强制深色，不需要改系统外观；
         // 否则按「通用」里的主题设置启动。
@@ -30,6 +35,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         windowController = OverlayWindowController()
         statusItemController = StatusItemController(windowController: windowController)
+
+        let notificationCenter = TemplateNotificationCenter.shared
+        notificationCenter.windowController = windowController
+        notificationCenter.onActivate = { [weak self] templateKey, event, data in
+            self?.windowController?.handleNotificationActivation(
+                templateKey: templateKey, event: event, data: data
+            )
+        }
 
         // 单实例锁 = 控制 socket。第二个实例激活已有 App 后退出。
         let server = ControlServer()
@@ -76,6 +89,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queuedDeepLink = nil
             handleDeepLink(url)
         }
+
+        // 模板可能在 App 未运行时被删除；启动后清掉无主的排期/已投递通知。
+        // 总开关关闭时，再兜底清一次（用户可能在移除请求完成前退出）。
+        if !AppState.templateNotificationsEnabled {
+            notificationCenter.cancelAllTemplates()
+        }
+        notificationCenter.removeOrphanedNotifications()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

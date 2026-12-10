@@ -263,6 +263,22 @@
 "console.general.privacy.title" = "隐私";
 "console.general.privacy.analytics" = "匿名使用统计";
 "console.general.privacy.text" = "通过 Aptabase 发送匿名启动统计，不含任何个人信息。";
+"console.general.notifications.title" = "通知";
+"console.general.notifications.master" = "模板系统通知";
+"console.general.notifications.masterSubtitle" = "允许已同意的模板发送 macOS 系统通知。";
+"console.general.notifications.system" = "系统权限";
+"console.general.notifications.systemSubtitle" = "在系统设置的「通知」中管理 PinShell。";
+"console.general.notifications.openSettings" = "打开设置";
+"console.general.notifications.status.allowed" = "已允许";
+"console.general.notifications.status.denied" = "已拒绝";
+"console.general.notifications.status.notRequested" = "未请求";
+"console.general.notifications.empty" = "暂无模板请求通知";
+"console.general.notifications.emptyHint" = "声明 notifications 能力的模板会显示在这里。";
+"console.general.notifications.footer" = "模板需在此同意后才会发送提醒；关闭总开关会取消所有已排期提醒。";
+"notifications.consent.title" = "允许“%@”发送系统通知？";
+"notifications.consent.body" = "PinShell 会以 macOS 系统通知的形式提醒你。你可以随时在控制台或系统设置中关闭。";
+"notifications.consent.allow" = "允许";
+"notifications.consent.deny" = "不允许";
 
 /* 控制台 · 快捷键 */
 "console.shortcuts.title" = "快捷键";

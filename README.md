@@ -119,7 +119,7 @@ Window metadata (applied before load, re-applied on show/reload):
 
 Position accepts `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right`, or `x,y`. CLI flags override metadata for the session. `pinshell:order` is not a window property; it only controls the template library sort order.
 
-Templates can declare app-native data providers with `pinshell:provider` (currently `system-stats`, which streams CPU, memory, disk, network, process, and battery stats while the panel is visible) and subscribe to lifecycle hooks with `pinshell.onLoad/onShow/onHide/onResize/onUnload`. Providers never execute scripts; unknown names are ignored. The website preview has no lifecycle hooks, so guard `window.pinshell` when the template also runs there.
+Templates can declare app-native data providers with `pinshell:provider` (currently `system-stats`, which streams CPU, memory, disk, network, process, and battery stats while the panel is visible), declare opt-in native capabilities with `pinshell:capability` (`notifications` enables system notifications and scheduled reminders; add `notifications-session` when pending reminders should be canceled after the template is switched away), and subscribe to lifecycle hooks with `pinshell.onLoad/onShow/onHide/onResize/onUnload`. Providers and capabilities never execute scripts; unknown names are ignored. The website preview has no lifecycle hooks, so guard `window.pinshell` when the template also runs there.
 
 Templates live in PinShell's templates folder, where `design-tokens.css` and `pinshell-i18n.js` are seeded by the app. Reuse those shared tokens for the design system.
 

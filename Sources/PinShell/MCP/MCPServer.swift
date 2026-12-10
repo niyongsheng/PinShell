@@ -265,13 +265,13 @@ struct MCPToolSet {
         ),
         MCPTool(
             name: "pinshell_status",
-            description: "Return the current overlay status (file, frame, visible, pageLoaded, displayMode, providers, providerActive, passthrough, opacity, radius, watch state).",
+            description: "Return the current overlay status (file, frame, visible, pageLoaded, displayMode, providers, capabilities, providerActive, passthrough, opacity, radius, watch state).",
             properties: [:],
             required: []
         ),
         MCPTool(
             name: "pinshell_templates",
-            description: "List installed templates with title, subtitle, size, path, and declared native providers.",
+            description: "List installed templates with title, subtitle, size, path, declared native providers, and capabilities (e.g. notifications).",
             properties: [:],
             required: []
         ),
@@ -488,7 +488,8 @@ struct MCPToolSet {
                 "file": match["file"] ?? .null,
                 "name": match["name"] ?? .null,
                 "path": .string(path),
-                "providers": match["providers"] ?? .array([])
+                "providers": match["providers"] ?? .array([]),
+                "capabilities": match["capabilities"] ?? .array([])
             ])
             return ControlWire.jsonText(.object(object))
 

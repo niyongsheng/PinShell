@@ -13,6 +13,7 @@ import Foundation
 ///   <meta name="pinshell:radius" content="18">
 ///   <meta name="pinshell:order" content="10">
 ///   <meta name="pinshell:provider" content="system-stats,audio">
+///   <meta name="pinshell:capability" content="notifications">
 public struct HTMLTemplateMetadata: Equatable, Sendable {
     public var title: String?
     public var subtitle: String?
@@ -24,6 +25,9 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
     public var order: Int?
     /// 模板声明的 App 原生数据 provider（逗号分隔，按顺序去重）。
     public var providers: [String]
+    /// 模板声明的原生能力（逗号分隔，按顺序去重）。
+    /// provider 是可见期数据流；capability 是需要用户同意的原生动作。
+    public var capabilities: [String]
     /// 模板自身的默认语言（来自 i18n block 的 `default` 或 `<html lang>`）。
     public var documentLanguage: String?
     /// i18n block 声明的全部语言；为空表示没有 block（旧模板）。
@@ -40,6 +44,7 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
                 radius: Double? = nil,
                 order: Int? = nil,
                 providers: [String] = [],
+                capabilities: [String] = [],
                 documentLanguage: String? = nil,
                 availableLanguages: [String] = [],
                 resolvedLanguage: String? = nil) {
@@ -52,6 +57,7 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
         self.radius = radius
         self.order = order
         self.providers = providers
+        self.capabilities = capabilities
         self.documentLanguage = documentLanguage
         self.availableLanguages = availableLanguages
         self.resolvedLanguage = resolvedLanguage
@@ -74,6 +80,7 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
             radius: radius ?? fallback.radius,
             order: order ?? fallback.order,
             providers: providers,
+            capabilities: capabilities,
             documentLanguage: documentLanguage ?? fallback.documentLanguage,
             // 语言能力属于文件自身，不从其他模板兜底继承；
             // 旧副本没有 block 时让页面 helper 自己按偏好选择。
@@ -158,6 +165,14 @@ public struct HTMLTemplateMetadata: Equatable, Sendable {
                           name.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil,
                           !result.providers.contains(name) else { continue }
                     result.providers.append(name)
+                }
+            case "pinshell:capability":
+                for capability in value.split(separator: ",") {
+                    let name = capability.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    guard !name.isEmpty,
+                          name.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil,
+                          !result.capabilities.contains(name) else { continue }
+                    result.capabilities.append(name)
                 }
             default:
                 break
