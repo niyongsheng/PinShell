@@ -55,7 +55,21 @@
         "toolWeb": "Looking something up",
         "toolTask": "Starting a subagent",
         "toolTodo": "Updating the todo list",
-        "toolOther": "Using a tool"
+        "toolOther": "Using a tool",
+        "notifyOn": "Enable notifications",
+        "notifyOff": "Disable notifications",
+        "notifyEnabled": "Notifications on",
+        "notifyDisabled": "Notifications off",
+        "notifyDenied": "Notification permission is needed",
+        "notifyWaitingTitle": "Claude needs you",
+        "notifyWaitingBody": "Claude is waiting for your confirmation.",
+        "notifyDoneTitle": "Claude finished a task",
+        "notifyDoneBody": "{duration} · {count} tool calls",
+        "notifyDuration": "{minutes}m {seconds}s",
+        "notifyStuckTitle": "Claude may be stuck",
+        "notifyStuckBody": "{tool} has been running for over {minutes} minutes.",
+        "notifyCareTitle": "Time for a break",
+        "notifyCareBody": "You've been sitting for 50 minutes. Stretch and drink some water."
       }
     }
   }
@@ -66,9 +80,10 @@
 <meta name="pinshell:size" content="200x200">
 <meta name="pinshell:radius" content="0">
 <meta name="pinshell:order" content="5">
+<meta name="pinshell:capability" content="notifications">
 <link rel="stylesheet" href="design-tokens.css">
 <!--
-  AGENT PROTOCOL · 小黑 v4
+  AGENT PROTOCOL · 小黑 v5
 
   Agent → page (pinshell_emit / CLI emit):
     pet:hello      { name? }                          上线：挥手 + 显示 AI 徽标
@@ -89,6 +104,11 @@
     bot:prompt / bot:waiting / bot:animate / bot:celebrate / bot:alert /
     bot:reset 会映射到对应的 pet:* 行为；bot:task 的 tool 按 Bash/Edit/...
     映射成本地化文案，bot:prompt 会清空上一轮任务并进入 thinking。
+
+    系统通知：点击右下角铃铛开启（首次会请求模板同意与 macOS 授权）。面板隐藏时：
+    Notification(permission_prompt) → 「Claude 需要你确认」；Stop 且本轮超过 60 秒 →
+    「完成了一轮任务」；工具运行超过 10 分钟没有新事件 → 「可能卡住了」；久坐 50 分钟 →
+    提醒休息。点击通知会回到小黑；等待通知会恢复任务条。
 
   Page → agent (pinshell_poll_events):
     pet:ready      { version, mood, muted, affection, moods[], features[] }
@@ -776,6 +796,8 @@
   .ctl:hover { opacity: 1; background: var(--ctl-hover-bg); color: var(--ctl-hover-ink); }
   .ctl:active { transform: scale(0.9); }
   .ctl.muted { opacity: 0.8; color: var(--warn); }
+  .ctl.on { opacity: 0.85; color: var(--accent); }
+  .ctl[hidden] { display: none; }
   .ctl svg { width: 11px; height: 11px; display: block; }
   .ctl:focus-visible { outline: 2px solid var(--ps-primary-focus); outline-offset: 1px; opacity: 1; }
 
@@ -961,6 +983,7 @@
      aria-hidden="true" aria-label="AI 正在听" data-i18n-aria-label="aiOnline"><i></i>AI</div>
 
 <div class="controls">
+  <button class="ctl" id="notifyBtn" type="button" hidden></button>
   <button class="ctl" id="soundBtn" type="button" aria-label="关闭声音"></button>
 </div>
 
@@ -986,9 +1009,10 @@
   const sparkles = $('sparkles');
   const thought = $('thought');
   const aiBadge = $('aiBadge');
+  const notifyBtn = $('notifyBtn');
   const soundBtn = $('soundBtn');
 
-  const VERSION = 4;
+  const VERSION = 5;
   const MOODS = ['idle', 'happy', 'thinking', 'working', 'excited',
                  'sleepy', 'worried', 'alert'];
   const MUTED_KEY = 'pinshell.pet.muted.v1';
@@ -996,6 +1020,12 @@
   const SLEEP_AFTER = 60 * 1000;
   const AGENT_SLEEP_AFTER = 3 * 60 * 1000;
   const AGENT_ONLINE_MS = 90 * 1000;
+  const NOTIFY_KEY = 'pinshell.pet.notify.v1';
+  const NOTIFY_MIN_TURN_MS = 60 * 1000;
+  const NOTIFY_STUCK_MS = 10 * 60 * 1000;
+  const CARE_NOTIFY_MS = 50 * 60 * 1000;
+  const notifications = (window.pinshell && window.pinshell.notifications
+    && window.pinshell.notifications.supported) ? window.pinshell.notifications : null;
 
   const reduceMotion = window.matchMedia
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1015,6 +1045,11 @@
   let sessionStart = Date.now();
   let hiddenAt = 0;
   let careShown = false;
+  let notifyEnabled = loadNotifyEnabled();
+  let notifyPermissionReady = false;
+  let panelVisible = true;
+  let turnStartedAt = 0;
+  let turnToolCount = 0;
 
   let speechTimer = null;
   let typeTimer = null;
@@ -1057,6 +1092,171 @@
   }
   function saveAffection() {
     try { localStorage.setItem(AFFECTION_KEY, String(affection)); } catch (error) {}
+  }
+
+  // ── 系统通知 ─────────────────────────────────────────────────
+  const BELL_ON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a4 4 0 0 1 8 0c0 3 1.2 4 1.6 4.4.2.2 0 .6-.3.6H2.7c-.3 0-.5-.4-.3-.6C2.8 10.5 4 9.5 4 6.5Z"/><path d="M6.5 13.2a1.6 1.6 0 0 0 3 0"/></svg>';
+  const BELL_OFF = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a4 4 0 0 1 8 0c0 3 1.2 4 1.6 4.4.2.2 0 .6-.3.6H2.7c-.3 0-.5-.4-.3-.6C2.8 10.5 4 9.5 4 6.5Z"/><path d="M6.5 13.2a1.6 1.6 0 0 0 3 0"/><path d="M2.5 2.5 13.5 13.5"/></svg>';
+
+  function loadNotifyEnabled() {
+    try { return localStorage.getItem(NOTIFY_KEY) === '1'; } catch (error) { return false; }
+  }
+  function saveNotifyEnabled() {
+    try { localStorage.setItem(NOTIFY_KEY, notifyEnabled ? '1' : '0'); } catch (error) {}
+  }
+  function renderNotifyButton() {
+    if (!notifyBtn) return;
+    notifyBtn.hidden = !notifications;
+    if (!notifications) return;
+    notifyBtn.classList.toggle('on', notifyEnabled);
+    notifyBtn.innerHTML = notifyEnabled ? BELL_ON : BELL_OFF;
+    const label = PS.t(notifyEnabled ? 'notifyOff' : 'notifyOn',
+      notifyEnabled ? '关闭通知' : '开启通知');
+    notifyBtn.title = label;
+    notifyBtn.setAttribute('aria-label', label);
+    notifyBtn.setAttribute('aria-pressed', String(notifyEnabled));
+  }
+  function cancelNotifications() {
+    if (!notifications) return;
+    ['claude-waiting', 'claude-done', 'claude-stuck', 'pet-care'].forEach(id => {
+      notifications.cancel(id);
+    });
+  }
+  function setNotifyEnabled(next, persist = true) {
+    notifyEnabled = !!next;
+    if (persist) saveNotifyEnabled();
+    if (!notifyEnabled) {
+      notifyPermissionReady = false;
+      cancelNotifications();
+    }
+    renderNotifyButton();
+    if (notifyEnabled) scheduleCareNotification();
+  }
+  function permissionFailure(result) {
+    return !!result && result.ok === false
+      && (result.reason === 'template-denied' || result.reason === 'system-denied'
+          || result.reason === 'disabled');
+  }
+  function showNotifyHint(text) {
+    wakeUp(true);
+    say(text, { duration: 1800 });
+  }
+  async function toggleNotify() {
+    if (!notifications) return;
+    if (notifyEnabled) {
+      setNotifyEnabled(false);
+      showNotifyHint(PS.t('notifyDisabled', '通知已关闭'));
+      return;
+    }
+    const result = await notifications.requestPermission();
+    if (result && result.ok) {
+      notifyPermissionReady = true;
+      setNotifyEnabled(true);
+      showNotifyHint(PS.t('notifyEnabled', '通知已开启'));
+    } else {
+      setNotifyEnabled(false);
+      showNotifyHint(PS.t('notifyDenied', '需要通知权限'));
+    }
+  }
+  function syncNotifyPermission() {
+    if (!notifications || !notifyEnabled) {
+      notifyPermissionReady = false;
+      renderNotifyButton();
+      return;
+    }
+    notifications.permission().then(result => {
+      const systemReady = !!result && (result.system === 'authorized'
+        || result.system === 'provisional' || result.system === 'ephemeral');
+      const ready = !!result && result.ok && result.template === 'granted'
+        && result.master !== false && systemReady;
+      notifyPermissionReady = ready;
+      if (!ready) {
+        setNotifyEnabled(false);
+      } else {
+        renderNotifyButton();
+        scheduleCareNotification();
+      }
+    });
+  }
+  function formatDuration(ms) {
+    const totalSeconds = Math.max(0, Math.round(ms / 1000));
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return PS.t('notifyDuration', '{minutes} 分 {seconds} 秒')
+      .replace('{minutes}', String(minutes))
+      .replace('{seconds}', String(seconds));
+  }
+  function notifyWaiting(data) {
+    if (!notifyEnabled || !notifyPermissionReady || !notifications || panelVisible) return;
+    if (data && data.type === 'idle_prompt') return;
+    const text = String((data && data.text) || '').trim().slice(0, 120)
+      || PS.t('notifyWaitingBody', 'Claude 正在等你确认');
+    notifications.cancel('claude-waiting');
+    notifications.send({
+      id: 'claude-waiting',
+      title: PS.t('notifyWaitingTitle', 'Claude 需要你确认'),
+      body: text,
+      sound: !muted,
+      data: { kind: 'waiting', text }
+    }).then(result => {
+      if (permissionFailure(result)) setNotifyEnabled(false);
+    });
+  }
+  function notifyDone() {
+    if (!notifyEnabled || !notifyPermissionReady || !notifications
+        || panelVisible || !turnStartedAt) return;
+    const elapsed = Date.now() - turnStartedAt;
+    if (elapsed < NOTIFY_MIN_TURN_MS) return;
+    const body = PS.t('notifyDoneBody', '{duration} · {count} 次工具调用')
+      .replace('{duration}', formatDuration(elapsed))
+      .replace('{count}', String(turnToolCount));
+    notifications.cancel('claude-done');
+    notifications.send({
+      id: 'claude-done',
+      title: PS.t('notifyDoneTitle', 'Claude 完成了一轮任务'),
+      body,
+      sound: !muted,
+      data: { kind: 'done', elapsedMs: elapsed, toolCount: turnToolCount }
+    }).then(result => {
+      if (permissionFailure(result)) setNotifyEnabled(false);
+    });
+  }
+  function cancelStuckNotification() {
+    if (notifications) notifications.cancel('claude-stuck');
+  }
+  function scheduleStuckNotification(tool) {
+    if (!notifyEnabled || !notifyPermissionReady || !notifications) return;
+    const minutes = Math.round(NOTIFY_STUCK_MS / 60000);
+    const body = PS.t('notifyStuckBody', '{tool} 已经运行超过 {minutes} 分钟，没有新进展')
+      .replace('{tool}', toolLabel(tool))
+      .replace('{minutes}', String(minutes));
+    notifications.cancel('claude-stuck');
+    notifications.schedule({
+      id: 'claude-stuck',
+      title: PS.t('notifyStuckTitle', 'Claude 可能卡住了'),
+      body,
+      trigger: { after: NOTIFY_STUCK_MS / 1000 },
+      sound: false,
+      data: { kind: 'stuck', tool: String(tool || '') }
+    }).then(result => {
+      if (permissionFailure(result)) setNotifyEnabled(false);
+    });
+  }
+  function scheduleCareNotification() {
+    if (!notifications || !notifyEnabled || !notifyPermissionReady || careShown) return;
+    const fireAt = sessionStart + CARE_NOTIFY_MS;
+    // 已经超过 50 分钟时交给可见的 60 秒检查去提醒，避免重复排期。
+    if (fireAt <= Date.now() + 1000) return;
+    notifications.schedule({
+      id: 'pet-care',
+      title: PS.t('notifyCareTitle', '该休息一下了'),
+      body: PS.t('notifyCareBody', '已经坐了 50 分钟，起来喝口水、看看远处吧。'),
+      trigger: { at: fireAt },
+      sound: false,
+      data: { kind: 'care' }
+    }).then(result => {
+      if (permissionFailure(result)) setNotifyEnabled(false);
+    });
   }
 
   // ── 声音：Web Audio 合成，不依赖外部文件 ───────────────────────
@@ -1686,7 +1886,7 @@
     setMood(next, Number(payload.holdMs) || 0);
   }
 
-  function celebrate(data) {
+  function celebrate(data, options = {}) {
     const text = typeof data === 'string' ? data : (data && data.text);
     presence();
     wakeUp(true);
@@ -1694,7 +1894,7 @@
     animate('jump');
     spawnConfetti(20);
     spawnSparkles(6, '#ffd479');
-    successSound();
+    if (!options.silent) successSound();
     if (text) say(text, { duration: 5200 });
   }
 
@@ -1771,17 +1971,24 @@
 
   function handleBotTask(data) {
     const payload = typeof data === 'string' ? { label: data } : (data || {});
+    const status = String(payload.status || 'running');
+    if (status === 'running') {
+      turnToolCount += 1;
+      scheduleStuckNotification(payload.tool);
+    } else {
+      cancelStuckNotification();
+    }
     const explicit = String(payload.label || payload.text || '').trim();
     let label = explicit;
     if (!label && payload.tool) label = toolLabel(payload.tool);
-    if (!label && payload.status === 'waiting') {
+    if (!label && status === 'waiting') {
       label = PS.t('waitingConfirm', '需要你确认');
     }
     if (!label) {
       clearTask();
       return;
     }
-    setTask({ label, status: payload.status, progress: payload.progress });
+    setTask({ label, status, progress: payload.progress });
   }
 
   function handleBotMood(data) {
@@ -1799,6 +2006,8 @@
       || PS.t('waitingConfirm', '需要你确认');
     setTask({ label, status: 'waiting' });
     setMood('worried', 4200);
+    cancelStuckNotification();
+    notifyWaiting(payload);
   }
 
   listen('bot:hello', handleHello);
@@ -1808,14 +2017,41 @@
   listen('bot:prompt', () => {
     clearTask();
     handleBotMood({ mood: 'thinking', holdMs: 60000 });
+    turnStartedAt = Date.now();
+    turnToolCount = 0;
+    if (notifications) notifications.cancel('claude-waiting');
+    cancelStuckNotification();
   });
   listen('bot:waiting', handleBotWaiting);
   listen('bot:animate', data => {
     animate(typeof data === 'string' ? data : (data && (data.name || data.animate)));
   });
-  listen('bot:celebrate', celebrate);
-  listen('bot:alert', petAlert);
-  listen('bot:reset', resetAll);
+  listen('bot:celebrate', data => {
+    celebrate(data, { silent: !panelVisible });
+    clearTask();
+    notifyDone();
+    turnStartedAt = 0;
+    turnToolCount = 0;
+    if (notifications) notifications.cancel('claude-waiting');
+    cancelStuckNotification();
+  });
+  listen('bot:alert', data => {
+    petAlert(data);
+    if (notifications) notifications.cancel('claude-waiting');
+    cancelStuckNotification();
+  });
+  listen('bot:reset', () => {
+    resetAll();
+    turnStartedAt = 0;
+    turnToolCount = 0;
+    cancelNotifications();
+  });
+  listen('notification:click', payload => {
+    const data = payload && payload.data ? payload.data : payload;
+    if (data && data.kind === 'waiting') {
+      handleBotWaiting({ text: data.text || '' });
+    }
+  });
 
   window.PinShellPet = {
     version: VERSION,
@@ -1826,6 +2062,7 @@
         agentWaiting,
         agentOnline: agentOnline(),
         task: activeTask,
+        notifications: notifyEnabled,
       };
     },
     say,
@@ -1858,10 +2095,11 @@
   }
 
   setInterval(() => {
-    if (document.hidden || sleeping) return;
+    if (!panelVisible || document.hidden || sleeping) return;
     if (careShown) return;
-    if (Date.now() - sessionStart < 50 * 60 * 1000) return;
+    if (Date.now() - sessionStart < CARE_NOTIFY_MS) return;
     careShown = true;
+    if (notifications) notifications.cancel('pet-care');
     setMood('happy', 3200);
     pulse('anim-stretch', 1800);
     localSay(CARE_LINES, { duration: 3600 });
@@ -1877,11 +2115,35 @@
     if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) {
       sessionStart = Date.now();
       careShown = false;
+      scheduleCareNotification();
     }
     hiddenAt = 0;
     scheduleIdle();
     if (!sleeping) scheduleSleep();
   });
+
+  bridge.onLoad?.(data => {
+    panelVisible = !data || data.visible !== false;
+    renderNotifyButton();
+    syncNotifyPermission();
+    scheduleCareNotification();
+  });
+  bridge.onShow?.(() => {
+    panelVisible = true;
+    scheduleCareNotification();
+  });
+  bridge.onHide?.(() => { panelVisible = false; });
+  bridge.onUnload?.(() => {
+    panelVisible = false;
+    if (notifications) notifications.cancel('pet-care');
+  });
+
+  if (notifyBtn) {
+    notifyBtn.addEventListener('click', event => {
+      event.stopPropagation();
+      toggleNotify();
+    });
+  }
 
   // ── 启动 ─────────────────────────────────────────────────────
   renderSound();
@@ -1890,13 +2152,16 @@
   greet();
   scheduleIdle();
   scheduleSleep();
+  renderNotifyButton();
+  syncNotifyPermission();
+  scheduleCareNotification();
   emit('pet:ready', {
     version: VERSION,
     mood,
     muted,
     affection,
     moods: MOODS.slice(),
-    features: ['mood', 'task', 'animate', 'presence', 'affection'],
+    features: ['mood', 'task', 'animate', 'presence', 'affection', 'notifications'],
   });
 })();
 </script>
