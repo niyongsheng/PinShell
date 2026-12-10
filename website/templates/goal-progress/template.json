@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "goal-progress",
-  "version": "1.2.1",
-  "releaseDate": "2026-12-04",
-  "minAppVersion": "1.8.0",
+  "version": "1.3.0",
+  "releaseDate": "2026-12-10",
+  "minAppVersion": "1.9.0",
   "category": "productivity",
   "tags": [
     "bilibili",
@@ -19,6 +19,7 @@
       "tagline": "把目标放在看得见的地方。",
       "highlights": [
         "实时 B 站粉丝数",
+        "粉丝变化系统通知",
         "目标进度条",
         "Agent 可推送数据"
       ]
@@ -27,6 +28,7 @@
       "tagline": "Keep the goal where you can see it.",
       "highlights": [
         "Live Bilibili follower count",
+        "Follower change notifications",
         "Goal progress bar",
         "Agent-pushed stats"
       ]
@@ -59,6 +61,13 @@
       "notes": {
         "zh-Hans": "生命周期钩子：需要 PinShell 1.8.0+。",
         "en": "Lifecycle hooks: requires PinShell 1.8.0+."
+      }
+    },
+    "1.3.0": {
+      "date": "2026-12-10",
+      "notes": {
+        "zh-Hans": "新增粉丝变化系统通知：点标题旁铃铛开启。开启后卡片隐藏时每 5 分钟检查一次，粉丝数变化会提醒（10 分钟内合并一次），目标达成单独提醒。",
+        "en": "Adds follower change notifications: enable with the bell beside the title. While hidden, the card checks every 5 minutes, notifies on follower changes (coalesced to once per 10 minutes), and announces goal completion."
       }
     }
   }

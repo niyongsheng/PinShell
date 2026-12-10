@@ -21,7 +21,16 @@
         "description": "Live Bilibili follower count with goal progress"
       },
       "ui": {
-        "title": "Bilibili followers"
+        "title": "Bilibili followers",
+        "notifyOn": "Enable follower notifications",
+        "notifyOff": "Disable follower notifications",
+        "notifyChangeTitle": "Bilibili followers changed",
+        "notifyChangeBody": "{delta} · now {current}",
+        "notifyGoalTitle": "Goal reached",
+        "notifyGoalBody": "You reached {goal} followers.",
+        "notifyDenied": "Notification permission is needed",
+        "notifyEnabled": "Notifications on",
+        "notifyDisabled": "Notifications off"
       }
     }
   }
@@ -31,6 +40,7 @@
 <meta name="description" content="实时读取 B 站粉丝数并显示目标进度">
 <meta name="pinshell:size" content="280x64">
 <meta name="pinshell:order" content="2">
+<meta name="pinshell:capability" content="notifications">
 <link rel="stylesheet" href="design-tokens.css">
 <style>
 :root {
@@ -120,6 +130,21 @@
   white-space: nowrap;
 }
 .nums .cur { color: var(--accent-ink); }
+.notify {
+  width: 16px; height: 16px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; border: 0; border-radius: 4px;
+  background: transparent;
+  color: var(--title-ink);
+  opacity: 0.42;
+  cursor: pointer;
+  transition: opacity 0.18s ease, color 0.18s ease;
+}
+.notify:hover { opacity: 0.9; }
+.notify.on { opacity: 0.9; color: var(--accent-ink); }
+.notify svg { width: 13px; height: 13px; display: block; }
+.notify:focus-visible { outline: 2px solid var(--ps-primary-focus); outline-offset: 2px; opacity: 1; }
+.notify[hidden] { display: none; }
 .track {
   position: relative;
   height: 6px;
@@ -153,7 +178,7 @@
 <body>
 <div class="card ps-dim-surface">
   <div class="head">
-    <span class="title"><span class="brand">B</span><span data-i18n="title">B站粉丝</span><span class="live-dot" id="dot"></span></span>
+    <span class="title"><span class="brand">B</span><span data-i18n="title">B站粉丝</span><span class="live-dot" id="dot"></span><button class="notify" id="notify" type="button" hidden></button></span>
     <span class="nums"><span class="cur" id="cur">--</span><span id="total"> / 100</span></span>
   </div>
   <div class="track"><div class="fill" id="fill"></div></div>
@@ -166,17 +191,56 @@
 const CONFIG = {
   uid: 241980240,   // 倪永胜（可用 B 站个人空间的 UID）
   goal: 100,        // 目标粉丝数
-  refreshMs: 60000, // 每分钟刷新一次（通过 pinshell.fetch 原生代理）
+  refreshMs: 60000, // 可见时每分钟刷新一次（通过 pinshell.fetch 原生代理）
+  hiddenRefreshMs: 5 * 60 * 1000, // 开启通知且面板隐藏时低频检查
+  notifyCooldownMs: 10 * 60 * 1000, // 两次变化通知的最小间隔
+  notifySound: false, // 普通粉丝变化是否播放提示音；目标达成始终有声音
 };
 // ────────────────────────────────────────────────────────────────────
+//
+// 粉丝变化通知：点标题旁的小铃铛开启。开启后卡片隐藏时仍会低频轮询，
+// 粉丝数变化（含下降）会提醒，目标达成单独提醒。官网预览/旧版 App 不显示铃铛。
 
 const bridge = window.pinshell || { on() {}, emit() {} };
+const notifications = (window.pinshell && window.pinshell.notifications
+  && window.pinshell.notifications.supported) ? window.pinshell.notifications : null;
+const NOTIFY_KEY = 'pinshell.bilibili.notify.v1';
+const NOTIFY_ID = 'bilibili-followers';
+
 const curEl = document.getElementById('cur');
 const totalEl = document.getElementById('total');
 const fillEl = document.getElementById('fill');
 const dotEl = document.getElementById('dot');
+const notifyBtn = document.getElementById('notify');
 
 let current = 52;   // 最近一次已知值；加载后会被实时数据覆盖
+let hasData = false;
+let active = true;
+let timer = null;
+let notifyPermissionReady = false;
+let notifyState = loadNotifyState();
+
+const BELL_ON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a4 4 0 0 1 8 0c0 3 1.2 4 1.6 4.4.2.2 0 .6-.3.6H2.7c-.3 0-.5-.4-.3-.6C2.8 10.5 4 9.5 4 6.5Z"/><path d="M6.5 13.2a1.6 1.6 0 0 0 3 0"/></svg>';
+const BELL_OFF = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5a4 4 0 0 1 8 0c0 3 1.2 4 1.6 4.4.2.2 0 .6-.3.6H2.7c-.3 0-.5-.4-.3-.6C2.8 10.5 4 9.5 4 6.5Z"/><path d="M6.5 13.2a1.6 1.6 0 0 0 3 0"/><path d="M2.5 2.5 13.5 13.5"/></svg>';
+
+function loadNotifyState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(NOTIFY_KEY) || '{}');
+    return {
+      enabled: saved.enabled === true,
+      baseline: Number.isFinite(saved.baseline) ? saved.baseline : null,
+      lastAt: Number.isFinite(saved.lastAt) ? saved.lastAt : 0
+    };
+  } catch (error) {
+    return { enabled: false, baseline: null, lastAt: 0 };
+  }
+}
+
+function saveNotifyState() {
+  try {
+    localStorage.setItem(NOTIFY_KEY, JSON.stringify(notifyState));
+  } catch (error) {}
+}
 
 function render() {
   const locale = PS.locale;
@@ -190,12 +254,153 @@ function setLive(on, error = false) {
   dotEl.classList.toggle('error', !on && error);
 }
 
+function permissionFailure(result) {
+  return !!result && result.ok === false
+    && (result.reason === 'template-denied' || result.reason === 'system-denied'
+        || result.reason === 'disabled');
+}
+
+function renderNotifyButton() {
+  if (!notifyBtn) return;
+  notifyBtn.hidden = !notifications;
+  if (!notifications) return;
+  notifyBtn.classList.toggle('on', notifyState.enabled);
+  notifyBtn.innerHTML = notifyState.enabled ? BELL_ON : BELL_OFF;
+  const label = PS.t(notifyState.enabled ? 'notifyOff' : 'notifyOn',
+    notifyState.enabled ? '关闭粉丝变化通知' : '开启粉丝变化通知');
+  notifyBtn.title = label;
+  notifyBtn.setAttribute('aria-label', label);
+  notifyBtn.setAttribute('aria-pressed', String(notifyState.enabled));
+}
+
+function syncNotifyPermission() {
+  if (!notifications || !notifyState.enabled) {
+    notifyPermissionReady = false;
+    renderNotifyButton();
+    return;
+  }
+  notifications.permission().then(result => {
+    const systemReady = !!result && (result.system === 'authorized'
+      || result.system === 'provisional' || result.system === 'ephemeral');
+    const ready = !!result && result.ok && result.template === 'granted'
+      && result.master !== false && systemReady;
+    notifyPermissionReady = ready;
+    if (!ready) {
+      notifyState.enabled = false;
+      saveNotifyState();
+    }
+    renderNotifyButton();
+    restartPolling();
+    if (ready && hasData) maybeNotify(current);
+  });
+}
+
+async function toggleNotify() {
+  if (!notifications) return;
+  if (notifyState.enabled) {
+    setNotifyEnabled(false);
+    return;
+  }
+  const result = await notifications.requestPermission();
+  if (result && result.ok) {
+    notifyPermissionReady = true;
+    setNotifyEnabled(true);
+  } else {
+    notifyState.enabled = false;
+    notifyPermissionReady = false;
+    saveNotifyState();
+    renderNotifyButton();
+  }
+}
+
+function setNotifyEnabled(next) {
+  notifyState.enabled = !!next;
+  if (notifyState.enabled) {
+    notifyState.baseline = hasData ? current : null;
+    notifyState.lastAt = 0;
+  } else {
+    notifyPermissionReady = false;
+    if (notifications) notifications.cancel(NOTIFY_ID);
+  }
+  saveNotifyState();
+  renderNotifyButton();
+  restartPolling();
+}
+
+function maybeNotify(value) {
+  if (!notifications || !notifyState.enabled || !notifyPermissionReady) return;
+  const baseline = notifyState.baseline;
+  if (baseline == null) {
+    notifyState.baseline = value;
+    saveNotifyState();
+    return;
+  }
+  if (value === baseline) return;
+
+  const now = Date.now();
+  const goalReached = baseline < CONFIG.goal && value >= CONFIG.goal;
+  if (!goalReached && now - notifyState.lastAt < CONFIG.notifyCooldownMs) return;
+
+  const locale = PS.locale;
+  const delta = value - baseline;
+  const body = goalReached
+    ? PS.t('notifyGoalBody', '粉丝数达到 {goal}')
+        .replace('{goal}', CONFIG.goal.toLocaleString(locale))
+    : PS.t('notifyChangeBody', '{delta} · 当前 {current}')
+        .replace('{delta}', (delta > 0 ? '+' : '') + delta.toLocaleString(locale))
+        .replace('{current}', value.toLocaleString(locale));
+
+  notifications.cancel(NOTIFY_ID);
+  notifications.send({
+    id: NOTIFY_ID,
+    title: goalReached ? PS.t('notifyGoalTitle', '目标达成')
+                       : PS.t('notifyChangeTitle', 'B站粉丝变化'),
+    body: body,
+    sound: goalReached || CONFIG.notifySound,
+    data: { followers: value, previous: baseline, delta: delta }
+  }).then(result => {
+    if (result && result.ok) {
+      notifyState.baseline = value;
+      notifyState.lastAt = Date.now();
+      saveNotifyState();
+      return;
+    }
+    if (permissionFailure(result)) {
+      notifyState.enabled = false;
+      notifyPermissionReady = false;
+      saveNotifyState();
+      renderNotifyButton();
+      restartPolling();
+    }
+  });
+}
+
+function restartPolling() {
+  clearInterval(timer);
+  timer = null;
+  if (active) {
+    timer = setInterval(fetchFollowers, CONFIG.refreshMs);
+  } else if (notifyState.enabled && notifyPermissionReady) {
+    timer = setInterval(fetchFollowers, CONFIG.hiddenRefreshMs);
+  }
+}
+
+function setActive(next) {
+  active = !!next;
+  clearInterval(timer);
+  timer = null;
+  if (active) fetchFollowers();
+  restartPolling();
+}
+
 function update(followers) {
   const value = Number(followers);
   if (!Number.isFinite(value) || value < 0) return;
   current = value;
+  hasData = true;
   render();
   setLive(true);
+  maybeNotify(value);
 }
 
 // B 站接口要求 Referer；HTML 不能自定义 Referer，交给原生 pinshell.fetch 代理
@@ -227,39 +432,30 @@ bridge.on('bilibili:stats', data => {
   }
 });
 
-let timer = null;
-let paused = false;
-
-function schedule() {
-  clearInterval(timer);
-  timer = null;
-  if (!paused) timer = setInterval(fetchFollowers, CONFIG.refreshMs);
+if (notifyBtn) {
+  notifyBtn.addEventListener('click', event => {
+    event.stopPropagation();
+    toggleNotify();
+  });
 }
 
-function setActive(active) {
-  if (active) {
-    if (!paused) {
-      schedule();
-      return;
-    }
-    paused = false;
-    fetchFollowers();
-    schedule();
-  } else {
-    paused = true;
-    clearInterval(timer);
-    timer = null;
-  }
-}
-
-bridge.onLoad?.(data => setActive(!data || data.visible !== false));
+bridge.onLoad?.(data => {
+  setActive(!data || data.visible !== false);
+  renderNotifyButton();
+  syncNotifyPermission();
+});
 bridge.onShow?.(() => setActive(true));
 bridge.onHide?.(() => setActive(false));
-bridge.onUnload?.(() => setActive(false));
+bridge.onUnload?.(() => {
+  active = false;
+  clearInterval(timer);
+  timer = null;
+});
 
 render();
-fetchFollowers();
-schedule();
+renderNotifyButton();
+syncNotifyPermission();
+setActive(true);
 </script>
 </body>
 </html>
