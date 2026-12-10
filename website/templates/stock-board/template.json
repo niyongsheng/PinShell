@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "stock-board",
-  "version": "1.2.1",
-  "releaseDate": "2026-12-04",
-  "minAppVersion": "1.8.0",
+  "version": "1.3.0",
+  "releaseDate": "2026-12-10",
+  "minAppVersion": "1.9.0",
   "category": "monitoring",
   "tags": [
     "stocks",
@@ -19,6 +19,7 @@
       "tagline": "A 股指数与自选，一屏掌握。",
       "highlights": [
         "沪深指数与分时图",
+        "自选股目标价/幅度提醒",
         "自选股编辑",
         "交易时段自动刷新"
       ]
@@ -27,6 +28,7 @@
       "tagline": "A-share indices and your watchlist, in one glance.",
       "highlights": [
         "Shanghai and Shenzhen indices",
+        "Watchlist price and percentage alerts",
         "Editable watchlist",
         "Trading-hours refresh"
       ]
@@ -59,6 +61,13 @@
       "notes": {
         "zh-Hans": "生命周期钩子：需要 PinShell 1.8.0+。",
         "en": "Lifecycle hooks: requires PinShell 1.8.0+."
+      }
+    },
+    "1.3.0": {
+      "date": "2026-12-10",
+      "notes": {
+        "zh-Hans": "新增自选股异动提醒：点标题栏铃铛后主动添加监听规则，可选择目标价（涨到/跌破）或幅度%，并设置每日一次或持续提醒。条件满足时分组通知，持续提醒每 30 分钟重复一次；面板隐藏时仍会低频检查行情。",
+        "en": "Adds watchlist alerts: add monitor rules from the bell in the header, choosing a target price (rise-to/fall-below) or percentage threshold, with daily or persistent reminders. Matched rules are grouped into one notification; persistent reminders repeat every 30 minutes, and quotes keep refreshing at a low frequency while the panel is hidden."
       }
     }
   }

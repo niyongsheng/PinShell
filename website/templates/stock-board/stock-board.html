@@ -30,6 +30,7 @@
 <meta name="pinshell:order" content="10">
 <meta name="pinshell:opacity" content="0.98">
 <meta name="pinshell:radius" content="18">
+<meta name="pinshell:capability" content="notifications">
 <link rel="stylesheet" href="design-tokens.css">
 <style>
   :root {
@@ -194,12 +195,14 @@
     cursor: pointer;
     transition: color .15s, background .15s;
   }
+  .icon-btn[hidden] { display: none; }
   .icon-btn:hover { color: var(--ink); background: var(--hover-bg); }
   .icon-btn:active { transform: scale(.94); }
   .icon-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
   .icon-btn svg { width: 12px; height: 12px; display: block; }
   .icon-btn.loading svg { animation: spin .9s linear infinite; }
   .icon-btn .ico-done { display: none; }
+  .alert-btn.on { color: var(--accent-ink); background: var(--accent-soft); }
   .board.editing .edit-btn { color: var(--accent-ink); background: var(--accent-soft); }
   .board.editing .edit-btn .ico-edit { display: none; }
   .board.editing .edit-btn .ico-done { display: block; }
@@ -357,6 +360,225 @@
   .add-hint.ok { color: var(--live); }
   .add-hint.info { color: var(--muted); }
 
+  /* ---------- 异动提醒 ---------- */
+  .alert-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    background: rgba(0, 0, 0, .16);
+  }
+  .alert-backdrop[hidden] { display: none; }
+  .alert-panel {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    top: 34px;
+    z-index: 9;
+    padding: 10px 11px 9px;
+    border: 1px solid var(--board-border);
+    border-radius: 10px;
+    background: var(--board-mid);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, .34);
+  }
+  .alert-panel[hidden] { display: none; }
+  .alert-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+  }
+  .alert-panel-title { font-size: 10.5px; font-weight: 600; }
+  .alert-toggle {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 9px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .alert-toggle input {
+    position: absolute;
+    width: 0; height: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .alert-toggle-track {
+    position: relative;
+    width: 24px; height: 14px;
+    border-radius: 999px;
+    background: var(--hairline);
+    transition: background .18s ease;
+  }
+  .alert-toggle-track::after {
+    content: '';
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform .18s ease, background .18s ease;
+  }
+  .alert-toggle input:checked + .alert-toggle-track { background: var(--accent-soft); }
+  .alert-toggle input:checked + .alert-toggle-track::after {
+    transform: translateX(10px);
+    background: var(--accent-ink);
+  }
+  .alert-toggle input:focus-visible + .alert-toggle-track {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .alert-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 5px;
+    font-size: 9.5px;
+    color: var(--muted);
+  }
+  .alert-input {
+    width: 54px;
+    height: 22px;
+    margin-left: auto;
+    padding: 0 6px;
+    border: 1px solid var(--hairline);
+    border-radius: 5px;
+    background: var(--input-bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .alert-input:focus {
+    border-color: var(--focus-border);
+    box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+  .alert-unit { width: 14px; text-align: left; }
+  .alert-add {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .alert-select {
+    height: 22px;
+    min-width: 0;
+    padding: 0 4px;
+    border: 1px solid var(--hairline);
+    border-radius: 5px;
+    background: var(--input-bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: 9px;
+    outline: none;
+  }
+  .alert-select:focus {
+    border-color: var(--focus-border);
+    box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+  #alertStock { flex: 1 1 auto; }
+  #alertType { flex: 0 0 62px; }
+  #alertValue { flex: 0 0 58px; margin-left: 0; }
+  .alert-add-btn {
+    flex: 0 0 22px;
+    width: 22px; height: 22px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--add-border);
+    border-radius: 5px;
+    background: var(--add-bg);
+    color: var(--ink);
+    font: 15px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+    cursor: pointer;
+  }
+  .alert-add-btn:hover { background: var(--add-hover); }
+  .alert-add-btn:active { transform: scale(.94); }
+  .alert-add-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+  .alert-mode-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 6px;
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .alert-add-hint {
+    margin-left: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--dim);
+    font-size: 8.5px;
+  }
+  .alert-rules {
+    max-height: 96px;
+    overflow-y: auto;
+    margin-top: 6px;
+    margin-right: -2px;
+    padding-right: 2px;
+  }
+  .alert-rules::-webkit-scrollbar { width: 3px; }
+  .alert-rules::-webkit-scrollbar-thumb {
+    background: var(--hairline);
+    border-radius: 999px;
+  }
+  .alert-rule-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .alert-rule-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+  }
+  .alert-rule-mode {
+    flex: 0 0 auto;
+    color: var(--dim);
+    font-size: 8.5px;
+  }
+  .alert-rule-remove {
+    flex: 0 0 18px;
+    width: 18px; height: 18px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .alert-rule-remove:hover { color: var(--ink); background: var(--hover-bg); }
+  .alert-rule-remove:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+  .alert-rules-empty {
+    height: 24px;
+    display: flex;
+    align-items: center;
+    font-size: 8.5px;
+    color: var(--dim);
+  }
+  .alert-note {
+    margin-top: 7px;
+    font-size: 8.5px;
+    line-height: 1.45;
+    color: var(--dim);
+  }
+
   .rule {
     height: 1px;
     margin: 8px 0;
@@ -405,6 +627,12 @@
       <span class="status" id="status"><i class="status-dot"></i><span id="statusText">—</span></span>
     </div>
     <div class="head-actions">
+      <button type="button" class="icon-btn alert-btn" id="alertBtn" title="异动提醒" aria-label="异动提醒" aria-expanded="false" hidden>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6.5a4 4 0 0 1 8 0c0 3 1.2 4 1.6 4.4.2.2 0 .6-.3.6H2.7c-.3 0-.5-.4-.3-.6C2.8 10.5 4 9.5 4 6.5Z"></path>
+          <path d="M6.5 13.2a1.6 1.6 0 0 0 3 0"></path>
+        </svg>
+      </button>
       <button type="button" class="icon-btn edit-btn" id="editBtn" title="编辑自选" aria-label="编辑自选" aria-pressed="false">
         <svg class="ico-edit" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M11.2 2.7l2.1 2.1L6 12.1l-2.8.8.8-2.8 7.2-7.4z"></path>
@@ -422,6 +650,38 @@
       </button>
     </div>
   </header>
+
+  <div class="alert-backdrop" id="alertBackdrop" hidden></div>
+  <section class="alert-panel" id="alertPanel" hidden aria-label="异动提醒设置">
+    <div class="alert-panel-head">
+      <span class="alert-panel-title">异动提醒</span>
+      <label class="alert-toggle">
+        <input type="checkbox" id="alertEnabled">
+        <span class="alert-toggle-track" aria-hidden="true"></span>
+        <span>启用</span>
+      </label>
+    </div>
+    <div class="alert-add">
+      <select class="alert-select" id="alertStock" aria-label="选择股票"></select>
+      <select class="alert-select" id="alertType" aria-label="提醒类型">
+        <option value="price">目标价</option>
+        <option value="pct">幅度%</option>
+      </select>
+      <input class="alert-input" id="alertValue" type="number" min="0" step="0.01"
+             inputmode="decimal" placeholder="目标价" aria-label="提醒数值">
+      <button class="alert-add-btn" id="alertAdd" type="button" title="添加提醒" aria-label="添加提醒">+</button>
+    </div>
+    <div class="alert-mode-row">
+      <span>提醒方式</span>
+      <select class="alert-select" id="alertMode" aria-label="提醒方式">
+        <option value="daily">每日一次</option>
+        <option value="persistent">持续提醒</option>
+      </select>
+      <span class="alert-add-hint" id="alertAddHint"></span>
+    </div>
+    <div class="alert-rules" id="alertRules"></div>
+    <div class="alert-note" id="alertNote">每日一次：条件满足时每天提醒一次；持续提醒：条件满足期间每 30 分钟提醒一次。</div>
+  </section>
 
   <section>
     <div class="group-label">指数</div>
@@ -471,6 +731,8 @@
     refreshIdleMs: 60000,
     sparkTradingMs: 60000,
     sparkIdleMs: 300000,
+    alertHiddenTradingMs: 60000,
+    alertHiddenIdleMs: 300000,
     fetchTimeoutMs: 10000
   };
   // ────────────────────────────────────────────────────────────────
@@ -482,6 +744,13 @@
   const SEARCH_TOKEN = 'D43BF722C8E33BDC906FB84D85E326E8';
   const CACHE_KEY = 'pinshell.stockBoard.v2';
   const WATCHLIST_KEY = 'pinshell.stockBoard.watchlist.v1';
+  const ALERT_KEY = 'pinshell.stockBoard.alerts.v1';
+  const RULES_KEY = 'pinshell.stockBoard.rules.v1';
+  const ALERT_ID = 'stock-board-alerts';
+  const ALERT_REPEAT_MS = 30 * 60 * 1000;
+  const ALERT_NOTE = '每日一次：条件满足时每天提醒一次；持续提醒：条件满足期间每 30 分钟提醒一次。';
+  const notifications = (window.pinshell && window.pinshell.notifications
+    && window.pinshell.notifications.supported) ? window.pinshell.notifications : null;
   const FOOT_NORMAL = '交易时段：行情 20 秒 · 走势 60 秒 · 仅供参考';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const SPARK_W = 44;
@@ -490,6 +759,10 @@
   const SPARK_MAX_POINTS = 48;
 
   const watchlist = loadWatchlist();
+  const alertRules = loadAlertRules();
+  const rules = loadRules();
+  let alertPermissionReady = false;
+  let alertHintTimer = null;
 
   const el = {
     board: document.getElementById('board'),
@@ -497,6 +770,18 @@
     statusText: document.getElementById('statusText'),
     editBtn: document.getElementById('editBtn'),
     refreshBtn: document.getElementById('refreshBtn'),
+    alertBtn: document.getElementById('alertBtn'),
+    alertPanel: document.getElementById('alertPanel'),
+    alertBackdrop: document.getElementById('alertBackdrop'),
+    alertEnabled: document.getElementById('alertEnabled'),
+    alertStock: document.getElementById('alertStock'),
+    alertType: document.getElementById('alertType'),
+    alertValue: document.getElementById('alertValue'),
+    alertMode: document.getElementById('alertMode'),
+    alertAdd: document.getElementById('alertAdd'),
+    alertAddHint: document.getElementById('alertAddHint'),
+    alertRules: document.getElementById('alertRules'),
+    alertNote: document.getElementById('alertNote'),
     indexList: document.getElementById('indexList'),
     watchList: document.getElementById('watchList'),
     watchCount: document.getElementById('watchCount'),
@@ -524,7 +809,8 @@
     sparkTimer: null,
     hintTimer: null,
     fitFrame: 0,
-    paused: false
+    paused: false,
+    demo: false
   };
 
   const numberFormat = new Intl.NumberFormat('zh-CN', {
@@ -538,6 +824,62 @@
     second: '2-digit',
     hourCycle: 'h23'
   });
+
+  // ---------- 演示数据（官网预览） ----------
+  // 官网 iframe 里没有 PinShell 网络桥，用固定演示行情填充预览；
+  // App 内 pinshell.fetch 可用，不会走这段逻辑。
+  const DEMO_QUOTES = {
+    '1.000001': { name: '上证指数', price: 3421.37, pct: 0.66, change: 22.46, high: 3428.90, low: 3397.12, open: 3404.26, prevClose: 3398.91 },
+    '0.399001': { name: '深证成指', price: 10863.75, pct: 0.72, change: 78.13, high: 10892.34, low: 10761.45, open: 10792.08, prevClose: 10785.62 },
+    '0.399006': { name: '创业板指', price: 2257.83, pct: -0.51, change: -11.65, high: 2276.92, low: 2249.16, open: 2272.30, prevClose: 2269.48 },
+    '1.688825': { name: '长鑫科技', price: 47.15, pct: 2.86, change: 1.31, high: 47.62, low: 45.77, open: 46.02, prevClose: 45.84 },
+    '0.300750': { name: '宁德时代', price: 269.42, pct: 1.66, change: 4.41, high: 270.15, low: 264.66, open: 265.80, prevClose: 265.01 },
+    '0.002594': { name: '比亚迪', price: 104.28, pct: -1.27, change: -1.34, high: 105.93, low: 103.86, open: 105.40, prevClose: 105.62 },
+    '1.688981': { name: '中芯国际', price: 92.67, pct: 2.04, change: 1.85, high: 93.14, low: 90.58, open: 91.05, prevClose: 90.82 },
+    '1.601318': { name: '中国平安', price: 56.18, pct: -0.65, change: -0.37, high: 56.74, low: 55.96, open: 56.60, prevClose: 56.55 },
+    '0.300059': { name: '东方财富', price: 25.02, pct: 1.38, change: 0.34, high: 25.16, low: 24.62, open: 24.71, prevClose: 24.68 }
+  };
+
+  // 用 secid 做种子生成确定性的分时曲线，首尾对齐开盘价与现价。
+  function demoSeries(secid, first, last) {
+    let seed = 2166136261;
+    for (let i = 0; i < secid.length; i += 1) {
+      seed = Math.imul(seed ^ secid.charCodeAt(i), 16777619) >>> 0;
+    }
+    function random() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    const count = 48;
+    const noise = Math.max(Math.abs(last) * 0.0005, Math.abs(last - first) * 0.1);
+    const points = [];
+    let value = first;
+    for (let i = 1; i <= count; i += 1) {
+      const target = first + (last - first) * (i / count);
+      value += (target - value) * 0.3 + (random() - 0.5) * noise;
+      points.push(i === count ? last : value);
+    }
+    return points;
+  }
+
+  function startDemo() {
+    const now = Date.now();
+    state.demo = true;
+    state.quotes = Object.create(null);
+    state.sparks = Object.create(null);
+    Object.keys(DEMO_QUOTES).forEach(function (secid) {
+      const quote = DEMO_QUOTES[secid];
+      state.quotes[secid] = Object.assign({}, quote);
+      state.sparks[secid] = demoSeries(secid, quote.open, quote.price);
+    });
+    state.updatedAt = now;
+    state.sparksUpdatedAt = now;
+    updateStatus();
+    renderAll();
+    el.footNote.classList.remove('warn');
+    el.footNote.textContent = '演示数据 · 仅供参考';
+    el.footTime.textContent = formatTime(now);
+  }
 
   // ---------- 时间与市场状态 ----------
 
@@ -663,7 +1005,8 @@
 
   async function fetchQuotes() {
     if (state.loading) return;
-    if (state.paused) return;
+    if (state.paused && !alertsPollingReady()) return;
+    if (state.demo) return;
     if (!window.pinshell || typeof pinshell.fetch !== 'function') {
       showError('PinShell 网络桥不可用');
       scheduleNext();
@@ -693,6 +1036,7 @@
       state.failures = 0;
       saveCache();
       renderAll();
+      evaluateAlerts();
       clearError();
     } catch (error) {
       state.failures += 1;
@@ -710,6 +1054,7 @@
   async function fetchSparks(force) {
     if (state.sparksLoading) return;
     if (state.paused) return;
+    if (state.demo) return;
     if (!window.pinshell || typeof pinshell.fetch !== 'function') return;
     if (!force && state.sparksUpdatedAt
         && Date.now() - state.sparksUpdatedAt < 15000) return;
@@ -779,10 +1124,15 @@
   function scheduleNext() {
     clearTimeout(state.timer);
     state.timer = null;
-    if (state.paused) return;
     const status = marketStatus();
-    const base = status.live ? CONFIG.refreshTradingMs : CONFIG.refreshIdleMs;
     const backoff = state.failures >= 3 ? 3 : 1;
+    if (state.paused) {
+      if (!alertsPollingReady()) return;
+      const hidden = status.live ? CONFIG.alertHiddenTradingMs : CONFIG.alertHiddenIdleMs;
+      state.timer = setTimeout(fetchQuotes, hidden * backoff);
+      return;
+    }
+    const base = status.live ? CONFIG.refreshTradingMs : CONFIG.refreshIdleMs;
     state.timer = setTimeout(fetchQuotes, base * backoff);
   }
 
@@ -801,11 +1151,22 @@
     clearTimeout(state.sparkTimer);
     state.timer = null;
     state.sparkTimer = null;
+    scheduleNext();
+  }
+
+  function stopBoard() {
+    state.paused = true;
+    clearTimeout(state.timer);
+    clearTimeout(state.sparkTimer);
+    state.timer = null;
+    state.sparkTimer = null;
   }
 
   function resumeBoard() {
     if (!state.paused) return;
     state.paused = false;
+    clearTimeout(state.timer);
+    state.timer = null;
     fetchQuotes();
     fetchSparks(false);
   }
@@ -936,6 +1297,7 @@
 
   function setEditing(enabled) {
     if (state.editing === enabled) return;
+    if (enabled) setAlertPanel(false);
     state.editing = enabled;
     el.board.classList.toggle('editing', enabled);
     el.editBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
@@ -958,6 +1320,10 @@
     buildRows(el.watchList, watchlist, true);
     updateWatchCount();
     renderAll();
+    if (el.alertPanel && !el.alertPanel.hidden) {
+      renderAlertStockOptions();
+      renderAlertRules();
+    }
     scheduleFit();
   }
 
@@ -968,6 +1334,10 @@
     delete state.watchRows[secid];
     delete state.quotes[secid];
     delete state.sparks[secid];
+    for (let i = rules.length - 1; i >= 0; i -= 1) {
+      if (rules[i].secid === secid) rules.splice(i, 1);
+    }
+    saveRules();
     saveWatchlist();
     saveCache();
     rebuildWatchRows();
@@ -1055,6 +1425,10 @@
 
   async function addWatch(raw) {
     if (state.addBusy) return;
+    if (state.demo) {
+      showAddHint('演示模式无法添加自选');
+      return;
+    }
     const text = String(raw || '').trim().replace(/^(sh|sz|bj)\.?/i, '');
     if (!text) {
       showAddHint('请输入代码或名称');
@@ -1095,6 +1469,377 @@
     if (value == null) return '—';
     const sign = value > 0 ? '+' : value < 0 ? '-' : '';
     return sign + Math.abs(value).toFixed(2) + '%';
+  }
+
+  // ---------- 异动提醒 ----------
+
+  function marketDayKey() {
+    return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+
+  function loadAlertRules() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ALERT_KEY) || '{}');
+      return { enabled: saved.enabled === true };
+    } catch (error) {
+      return { enabled: false };
+    }
+  }
+
+  function saveAlertRules() {
+    try {
+      localStorage.setItem(ALERT_KEY, JSON.stringify(alertRules));
+    } catch (error) {}
+  }
+
+  function loadRules() {
+    const list = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(RULES_KEY) || '[]');
+      if (!Array.isArray(saved)) return list;
+      saved.forEach(function (entry) {
+        if (!entry || typeof entry !== 'object') return;
+        const secid = String(entry.secid || '');
+        const type = entry.type === 'pct' ? 'pct' : 'price';
+        const value = Number(entry.value);
+        const mode = entry.mode === 'persistent' ? 'persistent' : 'daily';
+        if (!secid || !Number.isFinite(value) || value <= 0) return;
+        const direction = type === 'price'
+          && (entry.direction === 'up' || entry.direction === 'down')
+          ? entry.direction : null;
+        list.push({
+          id: String(entry.id || ('alert-' + secid + '-' + type + '-' + value + '-' + mode)),
+          secid: secid,
+          name: String(entry.name || ''),
+          type: type,
+          value: value,
+          direction: direction,
+          mode: mode,
+          lastDay: typeof entry.lastDay === 'string' ? entry.lastDay : null,
+          lastAt: Number.isFinite(entry.lastAt) ? entry.lastAt : 0
+        });
+      });
+    } catch (error) {}
+    return list;
+  }
+
+  function saveRules() {
+    try {
+      localStorage.setItem(RULES_KEY, JSON.stringify(rules));
+    } catch (error) {}
+  }
+
+  function ruleModeLabel(mode) {
+    return mode === 'persistent' ? '持续提醒' : '每日一次';
+  }
+
+  function alertsPollingReady() {
+    return !!notifications && alertRules.enabled && alertPermissionReady && rules.length > 0;
+  }
+
+  function renderAlertButton() {
+    if (!el.alertBtn) return;
+    el.alertBtn.hidden = !notifications;
+    if (!notifications) {
+      setAlertPanel(false);
+      return;
+    }
+    const active = alertRules.enabled && rules.length > 0;
+    el.alertBtn.classList.toggle('on', active);
+    el.alertBtn.title = active ? '异动提醒 · ' + rules.length + ' 条' : '异动提醒';
+    el.alertBtn.setAttribute('aria-label', el.alertBtn.title);
+    if (el.alertPanel && !el.alertPanel.hidden) {
+      el.alertEnabled.checked = alertRules.enabled;
+    }
+  }
+
+  function setAlertPanel(open) {
+    if (!el.alertPanel || !el.alertBackdrop || !el.alertBtn) return;
+    const show = !!open && !!notifications;
+    el.alertPanel.hidden = !show;
+    el.alertBackdrop.hidden = !show;
+    el.alertBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    if (show) {
+      el.alertEnabled.checked = alertRules.enabled;
+      renderAlertStockOptions();
+      updateAlertValueInput();
+      renderAlertRules();
+      updateAlertNote();
+      if (el.alertAddHint) el.alertAddHint.textContent = '';
+    }
+  }
+
+  function renderAlertStockOptions() {
+    if (!el.alertStock) return;
+    const selected = el.alertStock.value;
+    el.alertStock.textContent = '';
+    watchlist.forEach(function (item) {
+      const quote = state.quotes[item.secid];
+      const option = document.createElement('option');
+      option.value = item.secid;
+      option.textContent = (quote && quote.name) || item.label;
+      el.alertStock.appendChild(option);
+    });
+    if (selected && watchlist.some(function (item) { return item.secid === selected; })) {
+      el.alertStock.value = selected;
+    }
+  }
+
+  function updateAlertValueInput() {
+    if (!el.alertValue || !el.alertType) return;
+    const pct = el.alertType.value === 'pct';
+    el.alertValue.step = pct ? '0.1' : '0.01';
+    el.alertValue.placeholder = pct ? '幅度%' : '目标价';
+  }
+
+  function showAlertHint(text) {
+    if (!el.alertAddHint) return;
+    el.alertAddHint.textContent = text;
+    clearTimeout(alertHintTimer);
+    alertHintTimer = setTimeout(function () {
+      if (el.alertAddHint) el.alertAddHint.textContent = '';
+    }, 2200);
+  }
+
+  async function addRule() {
+    if (!notifications) return;
+    const secid = el.alertStock.value;
+    const item = watchlist.find(function (entry) { return entry.secid === secid; });
+    const type = el.alertType.value === 'pct' ? 'pct' : 'price';
+    const value = Number(el.alertValue.value);
+    const mode = el.alertMode.value === 'persistent' ? 'persistent' : 'daily';
+    if (!item || !Number.isFinite(value) || value <= 0) {
+      showAlertHint('请输入有效数值');
+      return;
+    }
+    if (!alertRules.enabled || !alertPermissionReady) {
+      el.alertEnabled.disabled = true;
+      const result = await notifications.requestPermission();
+      el.alertEnabled.disabled = false;
+      if (!result || !result.ok) {
+        el.alertEnabled.checked = false;
+        showAlertHint('需要通知权限');
+        return;
+      }
+      alertRules.enabled = true;
+      alertPermissionReady = true;
+      saveAlertRules();
+      renderAlertButton();
+    }
+    const duplicate = rules.some(function (rule) {
+      return rule.secid === secid && rule.type === type
+        && Math.abs(rule.value - value) < 1e-9 && rule.mode === mode;
+    });
+    if (duplicate) {
+      showAlertHint('已存在相同提醒');
+      return;
+    }
+    let direction = null;
+    if (type === 'price') {
+      const quote = state.quotes[secid];
+      if (quote && quote.price != null) {
+        direction = value >= quote.price ? 'up' : 'down';
+      }
+    }
+    const quote = state.quotes[secid];
+    rules.push({
+      id: 'alert-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+      secid: secid,
+      name: (quote && quote.name) || item.label,
+      type: type,
+      value: value,
+      direction: direction,
+      mode: mode,
+      lastDay: null,
+      lastAt: 0
+    });
+    saveRules();
+    el.alertValue.value = '';
+    renderAlertRules();
+    renderAlertButton();
+    updateAlertNote();
+    showAlertHint('已添加');
+    if (state.paused) scheduleNext();
+  }
+
+  function renderAlertRules() {
+    if (!el.alertRules) return;
+    el.alertRules.textContent = '';
+    if (!rules.length) {
+      const empty = document.createElement('div');
+      empty.className = 'alert-rules-empty';
+      empty.textContent = '暂无提醒';
+      el.alertRules.appendChild(empty);
+      return;
+    }
+    rules.forEach(function (rule) {
+      const quote = state.quotes[rule.secid];
+      const item = watchlist.find(function (entry) { return entry.secid === rule.secid; });
+      const name = (quote && quote.name) || rule.name || (item && item.label) || rule.secid;
+      const condition = rule.type === 'pct'
+        ? '幅度 ' + rule.value.toFixed(1) + '%'
+        : (rule.direction
+            ? (rule.direction === 'down' ? '跌破 ' : '涨到 ')
+            : '目标价 ') + formatPrice(rule.value);
+      const row = document.createElement('div');
+      row.className = 'alert-rule-row';
+
+      const text = document.createElement('span');
+      text.className = 'alert-rule-text';
+      text.textContent = name + ' ' + condition;
+      text.title = text.textContent + ' · ' + ruleModeLabel(rule.mode);
+
+      const mode = document.createElement('span');
+      mode.className = 'alert-rule-mode';
+      mode.textContent = rule.mode === 'persistent' ? '持续' : '每日';
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'alert-rule-remove';
+      remove.textContent = '×';
+      remove.title = '删除提醒';
+      remove.setAttribute('aria-label', '删除 ' + text.textContent);
+      remove.addEventListener('click', function (event) {
+        event.stopPropagation();
+        removeRule(rule.id);
+      });
+
+      row.appendChild(text);
+      row.appendChild(mode);
+      row.appendChild(remove);
+      el.alertRules.appendChild(row);
+    });
+  }
+
+  function removeRule(id) {
+    const index = rules.findIndex(function (rule) { return rule.id === id; });
+    if (index < 0) return;
+    rules.splice(index, 1);
+    saveRules();
+    renderAlertRules();
+    renderAlertButton();
+    updateAlertNote();
+    if (state.paused) scheduleNext();
+  }
+
+  function updateAlertNote() {
+    if (!el.alertNote) return;
+    el.alertNote.textContent = ALERT_NOTE;
+  }
+
+  function ruleMet(rule, quote) {
+    if (!quote) return false;
+    if (rule.type === 'pct') {
+      return quote.pct != null && Math.abs(quote.pct) >= rule.value;
+    }
+    if (quote.price == null) return false;
+    if (!rule.direction) {
+      rule.direction = quote.price <= rule.value ? 'up' : 'down';
+      saveRules();
+    }
+    return rule.direction === 'up'
+      ? quote.price >= rule.value
+      : quote.price <= rule.value;
+  }
+
+  function syncAlertPermission() {
+    if (!notifications || !alertRules.enabled) {
+      alertPermissionReady = false;
+      renderAlertButton();
+      return;
+    }
+    notifications.permission().then(function (result) {
+      const systemReady = !!result && (result.system === 'authorized'
+        || result.system === 'provisional' || result.system === 'ephemeral');
+      const ready = !!result && result.ok && result.template === 'granted'
+        && result.master !== false && systemReady;
+      alertPermissionReady = ready;
+      if (!ready) {
+        alertRules.enabled = false;
+        saveAlertRules();
+      }
+      renderAlertButton();
+      if (state.paused) scheduleNext();
+    });
+  }
+
+  function sendAlertNotification(items) {
+    if (!notifications) return;
+    const shown = items.slice(0, 5);
+    const lines = shown.map(function (item) {
+      const rule = item.rule;
+      const quote = item.quote;
+      const name = quote.name || rule.name || rule.secid;
+      if (rule.type === 'pct') {
+        return name + ' 幅度 ' + rule.value.toFixed(1) + '% · '
+          + formatPercent(quote.pct) + ' · ' + ruleModeLabel(rule.mode);
+      }
+      return name + ' ' + (rule.direction === 'down' ? '跌破 ' : '涨到 ')
+        + formatPrice(rule.value) + ' · 现价 ' + formatPrice(quote.price)
+        + ' · ' + ruleModeLabel(rule.mode);
+    });
+    if (items.length > shown.length) {
+      lines.push('等 ' + (items.length - shown.length) + ' 条');
+    }
+    notifications.cancel(ALERT_ID);
+    notifications.send({
+      id: ALERT_ID,
+      title: '自选股提醒 · ' + items.length + ' 条',
+      body: lines.join('\n'),
+      sound: true,
+      data: { alerts: shown.map(function (item) {
+        return {
+          secid: item.rule.secid,
+          type: item.rule.type,
+          value: item.rule.value,
+          mode: item.rule.mode,
+          price: item.quote.price,
+          pct: item.quote.pct
+        };
+      }) }
+    }).then(function (result) {
+      if (!result || result.ok) return;
+      items.forEach(function (item) {
+        if (item.rule.mode === 'daily') item.rule.lastDay = null;
+        else item.rule.lastAt = 0;
+      });
+      saveRules();
+      if (result.reason === 'template-denied' || result.reason === 'system-denied'
+          || result.reason === 'disabled' || result.reason === 'unsupported') {
+        alertRules.enabled = false;
+        alertPermissionReady = false;
+        saveAlertRules();
+        renderAlertButton();
+        if (state.paused) scheduleNext();
+      }
+    });
+  }
+
+  function evaluateAlerts() {
+    if (!alertsPollingReady()) return;
+    const now = Date.now();
+    const today = marketDayKey();
+    const triggered = [];
+
+    rules.forEach(function (rule) {
+      const quote = state.quotes[rule.secid];
+      if (!quote) return;
+      if (!ruleMet(rule, quote)) {
+        if (rule.mode === 'persistent') rule.lastAt = 0;
+        return;
+      }
+      if (rule.mode === 'daily') {
+        if (rule.lastDay === today) return;
+        rule.lastDay = today;
+      } else {
+        if (rule.lastAt && now - rule.lastAt < ALERT_REPEAT_MS) return;
+        rule.lastAt = now;
+      }
+      triggered.push({ rule: rule, quote: quote });
+    });
+
+    saveRules();
+    if (triggered.length) sendAlertNotification(triggered);
   }
 
   function directionOf(quote) {
@@ -1301,6 +2046,10 @@
   // ---------- 交互 ----------
 
   el.refreshBtn.addEventListener('click', function () {
+    if (state.demo) {
+      startDemo();
+      return;
+    }
     fetchQuotes();
     fetchSparks(true);
   });
@@ -1308,6 +2057,83 @@
   el.editBtn.addEventListener('click', function () {
     setEditing(!state.editing);
   });
+
+  if (el.alertBtn) {
+    el.alertBtn.addEventListener('click', function () {
+      setAlertPanel(el.alertPanel.hidden);
+    });
+  }
+
+  if (el.alertBackdrop) {
+    el.alertBackdrop.addEventListener('click', function () {
+      setAlertPanel(false);
+    });
+  }
+
+  if (el.alertEnabled) {
+    el.alertEnabled.addEventListener('change', async function () {
+      if (!notifications) return;
+      if (el.alertEnabled.checked) {
+        el.alertEnabled.disabled = true;
+        const result = await notifications.requestPermission();
+        el.alertEnabled.disabled = false;
+        if (!result || !result.ok) {
+          el.alertEnabled.checked = false;
+          el.alertNote.textContent = '需要通知权限，请先在系统设置中允许 PinShell。';
+          return;
+        }
+        alertPermissionReady = true;
+        alertRules.enabled = true;
+      } else {
+        alertRules.enabled = false;
+        alertPermissionReady = false;
+        notifications.cancel(ALERT_ID);
+      }
+      saveAlertRules();
+      renderAlertButton();
+      updateAlertNote();
+      if (state.paused) scheduleNext();
+    });
+  }
+
+  if (el.alertType) {
+    el.alertType.addEventListener('change', function () {
+      updateAlertValueInput();
+      if (el.alertValue) {
+        el.alertValue.value = '';
+        el.alertValue.focus();
+      }
+      if (el.alertAddHint) el.alertAddHint.textContent = '';
+    });
+  }
+
+  if (el.alertAdd) {
+    el.alertAdd.addEventListener('click', function () { addRule(); });
+  }
+
+  if (el.alertValue) {
+    el.alertValue.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        addRule();
+      }
+    });
+    el.alertValue.addEventListener('input', function () {
+      if (el.alertAddHint) el.alertAddHint.textContent = '';
+    });
+  }
+
+  if (el.alertStock) {
+    el.alertStock.addEventListener('change', function () {
+      if (el.alertAddHint) el.alertAddHint.textContent = '';
+    });
+  }
+
+  if (el.alertMode) {
+    el.alertMode.addEventListener('change', function () {
+      if (el.alertAddHint) el.alertAddHint.textContent = '';
+    });
+  }
 
   el.addForm.addEventListener('submit', function (event) {
     event.preventDefault();
@@ -1317,6 +2143,11 @@
   el.addInput.addEventListener('input', hideAddHint);
 
   document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && el.alertPanel && !el.alertPanel.hidden) {
+      event.preventDefault();
+      setAlertPanel(false);
+      return;
+    }
     if (event.key === 'Escape' && state.editing) {
       event.preventDefault();
       setEditing(false);
@@ -1329,7 +2160,16 @@
   });
   bridge.onShow?.(function () { setBoardActive(true); });
   bridge.onHide?.(function () { setBoardActive(false); });
-  bridge.onUnload?.(pauseBoard);
+  bridge.onUnload?.(stopBoard);
+
+  // 便于 eval / 调试
+  window.StockBoard = {
+    state: state,
+    rules: rules,
+    refresh: fetchQuotes,
+    evaluate: evaluateAlerts,
+    permissionReady: function () { return alertPermissionReady; }
+  };
 
   // ---------- 启动 ----------
 
@@ -1338,6 +2178,13 @@
     buildRows(el.watchList, watchlist, true);
     updateWatchCount();
     updateStatus();
+    renderAlertButton();
+    syncAlertPermission();
+    if (!window.pinshell || typeof window.pinshell.fetch !== 'function') {
+      startDemo();
+      scheduleFit();
+      return;
+    }
     if (loadCache()) {
       renderAll();
       el.footNote.textContent = '显示上次数据 · 正在刷新…';
