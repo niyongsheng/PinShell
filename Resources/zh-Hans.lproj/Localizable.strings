@@ -372,6 +372,7 @@
 "library.action.replace" = "替换…";
 "library.action.open" = "打开";
 "library.action.requires" = "需要 %@";
+"library.action.requiresHint" = "需要 PinShell %@，点击检查更新。";
 "library.menu.more" = "更多";
 "library.menu.details" = "查看详情";
 "library.menu.website" = "在官网查看";

@@ -117,34 +117,46 @@ final class TemplateLibraryCardView: NSView {
         let readOnly = row.sourceIsReadOnly || service.stateReadOnly
 
         if evaluation.needsNewerApp {
+            // 禁用态会把标题整体压暗，蓝底上几乎看不见；改为可点击的升级入口，
+            // 点击走 App 更新检查，而不是尝试安装模板。
             setButtonTitle(String(
                 format: NSLocalizedString("library.action.requires", comment: ""),
                 row.entry.minimumAppVersion),
                 tone: .action)
-            primaryButton.isEnabled = false
+            primaryButton.isEnabled = true
         } else if evaluation.installState == .installed && !evaluation.updateAvailable {
             setButtonTitle(NSLocalizedString("library.action.open", comment: ""),
                            tone: .success)
             primaryButton.isEnabled = true
         } else if evaluation.installState == .unmanagedLocal {
+            let enabled = !service.isInstalling && !readOnly
             setButtonTitle(NSLocalizedString("library.action.replace", comment: ""),
-                           tone: .warning)
-            primaryButton.isEnabled = !service.isInstalling && !readOnly
+                           tone: enabled ? .warning : .neutral)
+            primaryButton.isEnabled = enabled
         } else if evaluation.installState == .notInstalled {
             setButtonTitle(NSLocalizedString("library.action.get", comment: ""),
                            tone: .action,
                            symbol: "icloud.and.arrow.down")
             primaryButton.isEnabled = !service.isInstalling && !readOnly
         } else {
+            let enabled = !service.isInstalling && !readOnly
             setButtonTitle(NSLocalizedString(
                 evaluation.isRepair ? "library.action.repair" : "library.action.update",
                 comment: ""),
-                tone: evaluation.isRepair ? .warning : .action)
-            primaryButton.isEnabled = !service.isInstalling && !readOnly
+                tone: enabled ? (evaluation.isRepair ? .warning : .action) : .neutral)
+            primaryButton.isEnabled = enabled
         }
 
         // 状态提示收进按钮 tooltip，卡片上只保留一个可操作按钮。
-        primaryButton.toolTip = iconOnlyActionTitle ?? statusText(for: evaluation)
+        if evaluation.needsNewerApp {
+            let hint = String(
+                format: NSLocalizedString("library.action.requiresHint", comment: ""),
+                row.entry.minimumAppVersion)
+            primaryButton.toolTip = hint
+            primaryButton.setAccessibilityLabel(hint)
+        } else {
+            primaryButton.toolTip = iconOnlyActionTitle ?? statusText(for: evaluation)
+        }
         applyInstallProgress()
 
         let category = service.categoryName(for: row.entry.category)
@@ -285,6 +297,8 @@ final class TemplateLibraryCardView: NSView {
         case action
         case success
         case warning
+        /// 系统默认（中性）按钮：用于禁用态，避免彩色底压暗后文字不可读。
+        case neutral
     }
 
     private func setButtonTitle(_ title: String, tone: InstallTone, symbol: String? = nil) {
@@ -304,7 +318,7 @@ final class TemplateLibraryCardView: NSView {
             switch tone {
             case .action:
                 primaryButton.bezelColor = ConsoleTheme.Color.accent
-            case .success:
+            case .success, .neutral:
                 primaryButton.bezelColor = nil
             case .warning:
                 primaryButton.bezelColor = ConsoleTheme.Color.warning
@@ -334,11 +348,15 @@ final class TemplateLibraryCardView: NSView {
 
     @objc private func primaryTapped() {
         let evaluation = row.evaluation
+        if evaluation.needsNewerApp {
+            // 模板要求的 App 版本比当前高：引导用户检查 App 更新。
+            NotificationCenter.default.post(name: .pinshellCheckForUpdatesRequested, object: nil)
+            return
+        }
         if evaluation.installState == .installed && !evaluation.updateAvailable {
             onOpenInstalled?()
             return
         }
-        guard !evaluation.needsNewerApp else { return }
 
         let proceed: (TemplateLibraryService.ConflictDecision) -> Void = { [weak self] decision in
             guard let self else { return }

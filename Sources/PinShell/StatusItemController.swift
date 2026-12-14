@@ -37,6 +37,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                                                name: .pinshellPassthroughChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(shortcutsChanged),
                                                name: .pinshellShortcutsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(checkForUpdatesRequested),
+                                               name: .pinshellCheckForUpdatesRequested, object: nil)
         // 全局快捷键：App 未激活时也能打开控制台 / 显隐悬浮窗 / 切换穿透。
         let dispatcher = ShortcutDispatcher.shared
         dispatcher.register(.openConsole) { [weak self] in self?.openConsole(nil) }
@@ -385,6 +387,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         performCheck(automatic: false)
     }
 
+    /// 模板库「需要新版本」按钮：与菜单「检查更新…」走同一条任务流。
+    @objc private func checkForUpdatesRequested(_ notification: Notification) {
+        performCheck(automatic: false)
+    }
+
     private func performCheck(automatic: Bool) {
         // 已有检查在进行或正在下载安装包，忽略重复触发
         guard !isChecking, installTask == nil else { return }
@@ -497,4 +504,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         alert.addButton(withTitle: NSLocalizedString("console.error.ok", comment: ""))
         alert.runAppModal()
     }
+}
+
+extension Notification.Name {
+    /// 控制台模板库请求检查 App 更新（模板要求的版本高于当前 App）。
+    static let pinshellCheckForUpdatesRequested =
+        Notification.Name("PinShell.checkForUpdatesRequested")
 }

@@ -372,6 +372,7 @@
 "library.action.replace" = "Replace…";
 "library.action.open" = "Open";
 "library.action.requires" = "Requires %@";
+"library.action.requiresHint" = "Requires PinShell %@. Click to check for updates.";
 "library.menu.more" = "More";
 "library.menu.details" = "Details";
 "library.menu.website" = "View on Website";
